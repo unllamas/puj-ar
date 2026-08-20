@@ -609,6 +609,7 @@ app.get('/api/leaderboard', async (req, res) => {
         amountUsd: bid.amountUsd,
         amountArs: bid.amountArs,
         positionAtPayment: bid.positionAtPayment,
+        confirmedAt: bid.confirmedAt,
         type: bid.type,
         handle: bid.handle,
       })),

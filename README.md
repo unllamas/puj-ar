@@ -203,7 +203,7 @@ Query params:
 - `page`: página, inicia en `1`.
 - `amountUsd`: monto para calcular la posición proyectada.
 
-Devuelve `pageSize: 25`, total, páginas, mínimo general, mínimo para #1, tasa USD/ARS, `visits24h` y las entradas confirmadas.
+Devuelve `pageSize: 25`, total, páginas, mínimo general, mínimo para #1, tasa USD/ARS, `visits24h` y las entradas confirmadas, incluyendo `confirmedAt` para mostrar hace cuánto se confirmó cada puja.
 
 ### `POST /api/bids`
 
