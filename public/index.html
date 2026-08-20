@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Primereá.ar — Elegí tu lugar</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdn.jsdelivr.net/gh/davidshimjs/qrcodejs/qrcode.min.js"></script>
+  </head>
+  <body class="min-h-screen bg-[#fdfbf9] font-sans text-[#2d2a28] antialiased">
+    <div class="min-h-screen overflow-hidden">
+      <header class="px-5 pt-6 sm:pt-7">
+        <div class="mx-auto flex max-w-3xl flex-col items-center">
+          <a href="/" class="flex items-center gap-2 text-[32px] font-semibold leading-none tracking-[-1.8px] text-[#2d2a28]">
+            <i data-lucide="align-left" class="h-9 w-9 stroke-[2.8]"></i>
+            <span>primereá<span class="text-[#ed725b]">.ar</span></span>
+          </a>
+
+          <div class="mt-5 flex items-center gap-2 rounded-full bg-[#f5f2ef] px-2 py-1 text-[14px] text-[#716d69] shadow-[0_1px_2px_rgba(45,42,40,0.03)]">
+            <span class="rounded-full bg-[#ed725b] px-2 py-0.5 text-[12px] font-medium text-white">En vivo</span>
+            <span><span id="visitCount">0</span> visitas en 24 hs</span>
+          </div>
+        </div>
+      </header>
+
+      <main>
+        <section class="mx-auto max-w-4xl px-5 pb-16 pt-4 text-center sm:pt-5">
+          <p class="mx-auto max-w-[640px] text-[17px] leading-7 text-[#706b67] sm:text-[18px]">
+            Sin anuncios, sin API keys. Solo primereá a tu competencia<br />
+            para llegar arriba. <span class="font-medium text-[#ed654d]">¿Te quedás con el #1 cuando se haga viral?</span>
+          </p>
+
+          <div class="mt-[70px] sm:mt-[72px]">
+            <h1 class="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[34px] font-bold leading-tight tracking-[-1.8px] text-[#292725] sm:text-[40px]">
+              <span>Reclamá el puesto <span class="text-[#292725]">#</span><span id="claimPosition">1</span> por</span>
+              <button
+                id="decreaseBid"
+                type="button"
+                aria-label="Bajar monto"
+                class="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#fce8e3] text-[#ed725b] transition hover:bg-[#f9d8d0] disabled:cursor-not-allowed disabled:opacity-40 sm:h-7 sm:w-7"
+              >
+                <i data-lucide="minus" class="h-4 w-4"></i>
+              </button>
+              <span id="bidAmount" class="text-[#ed694f]">US$1</span>
+              <button
+                id="increaseBid"
+                type="button"
+                aria-label="Subir monto"
+                class="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#fce8e3] text-[#ed725b] transition hover:bg-[#f9d8d0] sm:h-7 sm:w-7"
+              >
+                <i data-lucide="plus" class="h-4 w-4"></i>
+              </button>
+            </h1>
+
+            <p id="bidHint" class="mx-auto mt-5 max-w-[500px] text-[13px] leading-[22px] text-[#716c68] sm:text-[14px]">
+              Tu monto decide el ranking. Si pagás menos que el #1, igual entrás en el puesto que alcance tu oferta.<br />
+              Ofertas enteras en dólares, mínimo US$1.
+            </p>
+
+            <form id="quickBidForm" class="mx-auto mt-7 flex max-w-[866px] items-center gap-2 sm:gap-3">
+              <div class="flex h-11 min-w-0 flex-1 items-center rounded-full border border-[#e0dbd7] bg-[#fffefd] px-3 shadow-[0_1px_2px_rgba(45,42,40,0.02)] transition focus-within:border-[#c9bcb7] focus-within:shadow-[0_0_0_3px_rgba(237,114,91,0.08)]">
+                <span class="mr-2 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#f5f2ef] text-[#8b8580]">
+                  <i data-lucide="globe-2" class="h-4 w-4"></i>
+                </span>
+                <input
+                  id="inTarget"
+                  type="text"
+                  autocomplete="url"
+                  placeholder="Tu URL o @handle"
+                  aria-label="Tu URL o @handle"
+                  class="min-w-0 flex-1 bg-transparent text-[14px] text-[#403c39] outline-none placeholder:text-[#8b8580]"
+                />
+              </div>
+              <button
+                id="btnSubmit"
+                type="submit"
+                class="h-11 shrink-0 rounded-full bg-[#f1ad9e] px-4 text-[14px] font-semibold text-white transition hover:bg-[#ed9987] focus:outline-none focus:ring-4 focus:ring-[#f6d5ce] disabled:cursor-wait disabled:opacity-60 sm:px-5"
+              >
+                Primerear
+              </button>
+            </form>
+            <p id="formError" class="mx-auto mt-3 hidden max-w-xl text-center text-sm text-[#d65c49]"></p>
+            <p class="mx-auto mt-4 max-w-xl text-center text-xs text-[#9a938e]">
+              La foto, el nombre y la descripción se obtienen automáticamente del sitio o perfil de X.
+            </p>
+          </div>
+        </section>
+
+        <section id="leaderboardSection" class="mx-auto hidden max-w-3xl border-t border-[#eee8e4] px-5 py-10">
+          <div class="mb-4 flex items-end justify-between">
+            <div>
+              <p class="text-xs font-semibold uppercase tracking-[0.16em] text-[#a19a95]">Ranking</p>
+              <h2 class="mt-1 text-2xl font-bold tracking-tight text-[#302d2a]">Los que ya están arriba</h2>
+            </div>
+            <p class="text-sm text-[#8b8580]">#1: <span id="topAmount" class="font-semibold text-[#ed694f]">US$0</span></p>
+          </div>
+          <div id="board" class="overflow-hidden rounded-[28px] border border-[#e9e3df] bg-[#fffefd] px-7"></div>
+          <div id="paginationFooter" class="mt-5 flex items-center justify-center gap-5 text-xs text-[#716b67]">
+            <button id="previousPage" type="button" aria-label="Página anterior" class="rounded-full p-1 transition hover:bg-[#f5f2ef] disabled:cursor-not-allowed disabled:opacity-35">
+              <i data-lucide="chevron-left" class="h-4 w-4"></i>
+            </button>
+            <span id="pageSummary">Mostrando 0–0 de 0</span>
+            <button id="nextPage" type="button" aria-label="Página siguiente" class="rounded-full p-1 transition hover:bg-[#f5f2ef] disabled:cursor-not-allowed disabled:opacity-35">
+              <i data-lucide="chevron-right" class="h-4 w-4"></i>
+            </button>
+          </div>
+        </section>
+      </main>
+
+      <footer id="siteFooter" class="mx-auto hidden max-w-3xl px-5 pb-12 pt-5 text-center text-xs text-[#8c8580]">
+        Hecho por <a href="#" class="font-medium text-[#ed725b] transition hover:text-[#d95e48]">@primerea_ar</a>
+      </footer>
+    </div>
+
+    <!-- MODAL DE PAGO -->
+    <div id="payModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-[#2d2a28]/45 p-4 backdrop-blur-[2px]">
+      <div class="w-full max-w-md space-y-4 rounded-[26px] border border-[#e9e1dd] bg-[#fffefd] p-6 text-center shadow-2xl">
+        <div class="flex items-center justify-between">
+          <h2 class="flex items-center gap-2 text-lg font-bold text-[#302d2a]">
+            <i data-lucide="qr-code" class="h-5 w-5 text-[#ed725b]"></i> Transferí y listo
+          </h2>
+          <button id="closePay" type="button" aria-label="Cerrar" class="text-[#9a938e] transition hover:text-[#302d2a]"><i data-lucide="x" class="h-5 w-5"></i></button>
+        </div>
+
+        <div id="outbidAlert" class="hidden items-center gap-2 rounded-2xl border border-[#f3c6bb] bg-[#fff2ef] p-3 text-left text-sm text-[#cc624e]">
+          <i data-lucide="siren" class="h-7 w-7 shrink-0"></i>
+          <span>Te primerearon mientras esperabas. Podés seguir con este pago o cerrar y ofertar más alto.</span>
+        </div>
+
+        <div id="qrBox" class="mx-auto flex min-h-[212px] w-fit items-center justify-center rounded-2xl border border-[#ece7e4] bg-white p-4"></div>
+
+        <div class="space-y-1 text-left">
+          <p class="text-xs uppercase tracking-wide text-[#9a938e]">Alias</p>
+          <div class="flex gap-2">
+            <input id="aliasInput" readonly class="min-w-0 flex-1 rounded-xl border border-[#e5dfdb] bg-[#f7f4f2] px-4 py-2 text-sm font-mono text-[#7a574f] outline-none" />
+            <button id="copyAliasBtn" type="button" aria-label="Copiar alias" class="rounded-xl border border-[#e5dfdb] bg-[#f7f4f2] px-3 text-[#7a716c] transition hover:bg-[#eee8e4]"><i data-lucide="copy" class="h-4 w-4"></i></button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div class="rounded-2xl bg-[#f7f4f2] p-3">
+            <p class="text-xs text-[#9a938e]">Monto exacto</p>
+            <p id="payAmount" class="text-lg font-bold text-[#dd6b54]"></p>
+            <p id="payAmountArs" class="text-xs text-[#9a938e]"></p>
+          </div>
+          <div class="rounded-2xl bg-[#f7f4f2] p-3">
+            <p class="text-xs text-[#9a938e]">Vence en</p>
+            <p id="payTimer" class="font-mono text-lg font-bold text-[#bd806f]"></p>
+          </div>
+        </div>
+
+        <p id="payStatus" class="flex items-center justify-center gap-2 text-sm text-[#817a75]"><i data-lucide="loader-circle" class="h-4 w-4 animate-spin"></i> Esperando tu transferencia…</p>
+      </div>
+    </div>
+
+    <!-- MODAL DE ÉXITO -->
+    <div id="successModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-[#2d2a28]/45 p-4 backdrop-blur-[2px]">
+      <div class="w-full max-w-sm space-y-3 rounded-[26px] border border-[#d9eee6] bg-[#fffefd] p-8 text-center shadow-2xl">
+        <i data-lucide="party-popper" class="mx-auto h-12 w-12 text-[#5ba88d]"></i>
+        <h2 class="text-xl font-bold text-[#302d2a]">¡Pago confirmado!</h2>
+        <p class="text-sm text-[#817a75]">Entraste en el puesto <span id="finalPos" class="font-bold text-[#5ba88d]"></span>.</p>
+        <button id="closeSuccess" type="button" class="rounded-full bg-[#8bc4ae] px-6 py-2 font-bold text-white transition hover:bg-[#70b397]">Ver el ranking</button>
+      </div>
+    </div>
+
+    <script>
+      let minBid = 1;
+      let bidAmount = 1;
+      let bidStep = 1;
+      let usdArsRate = 0;
+      let minimumTopBidUsd = 1;
+      let entries = [];
+      let currentPage = 1;
+      let pageSize = 25;
+      let totalEntries = 0;
+      let totalPages = 1;
+      let projectedRank = 1;
+      let currentBidId = null;
+      let pollTimer = null;
+      let countdownTimer = null;
+      let submitting = false;
+
+      const $ = (id) => document.getElementById(id);
+      const fmtUsd = (value) => 'US$' + Number(value).toLocaleString('en-US', { maximumFractionDigits: 0 });
+      const fmtArs = (value) => '$' + Number(value).toLocaleString('es-AR', { maximumFractionDigits: 0 });
+      const show = (id) => $(id).classList.remove('hidden');
+      const hide = (id) => $(id).classList.add('hidden');
+      const openFlex = (id) => $(id).classList.replace('hidden', 'flex');
+
+      function renderBidChoice() {
+        bidAmount = Math.max(minBid, bidAmount);
+        $('bidAmount').textContent = fmtUsd(bidAmount);
+        $('claimPosition').textContent = projectedRank;
+        $('decreaseBid').disabled = bidAmount <= minBid;
+        const arsPreview = usdArsRate ? `≈ ${fmtArs(bidAmount * usdArsRate)} ARS según Yadio.` : 'Consultando cotización USD/ARS…';
+        $('bidHint').innerHTML = `Tu monto decide el ranking. Si pagás menos que el #1, igual entrás en el puesto que alcance tu oferta.<br />Para quedar #1 necesitás al menos ${fmtUsd(minimumTopBidUsd)} · ${arsPreview}`;
+      }
+
+      function setBidAmount(delta) {
+        bidAmount = Math.max(minBid, bidAmount + delta * bidStep);
+        renderBidChoice();
+        loadBoard(currentPage);
+      }
+
+      function renderPaymentStatus(icon, message, className = 'text-[#817a75]') {
+        $('payStatus').className = `flex items-center justify-center gap-2 text-sm ${className}`;
+        $('payStatus').innerHTML = `<i data-lucide="${icon}" class="h-4 w-4"></i>${message}`;
+        lucide.createIcons();
+      }
+
+      function renderPagination() {
+        const firstVisible = totalEntries ? (currentPage - 1) * pageSize + 1 : 0;
+        const lastVisible = Math.min(currentPage * pageSize, totalEntries);
+        $('pageSummary').textContent = `Mostrando ${firstVisible}–${lastVisible} de ${totalEntries}`;
+        $('previousPage').disabled = currentPage <= 1;
+        $('nextPage').disabled = currentPage >= totalPages;
+      }
+
+      async function loadBoard(page = currentPage) {
+        try {
+          currentPage = Math.max(1, page);
+          const response = await fetch(`/api/leaderboard?page=${currentPage}&amountUsd=${encodeURIComponent(bidAmount)}`);
+          if (!response.ok) throw new Error('No se pudo cargar el ranking.');
+          const data = await response.json();
+          minBid = Number(data.minBidUsd) || 1;
+          usdArsRate = Number(data.usdArsRate) || usdArsRate;
+          minimumTopBidUsd = Number(data.minimumTopBidUsd) || minBid;
+          $('visitCount').textContent = Number(data.visits24h || 0).toLocaleString('es-AR');
+          entries = data.entries || [];
+          currentPage = data.page || 1;
+          pageSize = data.pageSize || 25;
+          totalEntries = data.total || 0;
+          totalPages = data.totalPages || 1;
+          projectedRank = data.projectedPosition || 1;
+          $('topAmount').textContent = fmtUsd(data.topAmountUsd || 0);
+          renderBidChoice();
+
+          const board = $('board');
+          board.replaceChildren();
+          if (!entries.length) {
+            hide('leaderboardSection');
+            hide('siteFooter');
+            return;
+          }
+          show('leaderboardSection');
+          show('siteFooter');
+          renderPagination();
+
+          entries.forEach((entry) => {
+            const card = document.createElement('a');
+            card.href = entry.url;
+            card.target = '_blank';
+            card.rel = 'noopener noreferrer nofollow';
+            card.className = 'flex items-center gap-3 border-b border-[#e9e3df] py-4 last:border-b-0 transition hover:bg-[#fffaf8]';
+
+            const position = document.createElement('span');
+            position.className = 'w-8 text-center text-xl font-bold text-[#b3aaa5]';
+            position.textContent = `#${entry.position}`;
+
+            const avatar = document.createElement('img');
+            avatar.src = entry.imageUrl || `https://api.dicebear.com/9.x/shapes/png?seed=${encodeURIComponent(entry.title)}`;
+            avatar.onerror = () => {
+              avatar.src = 'https://api.dicebear.com/9.x/shapes/png?seed=primerea';
+            };
+            avatar.alt = '';
+            avatar.className = 'h-10 w-10 rounded-full bg-[#f5f2ef] object-cover';
+
+            const details = document.createElement('span');
+            details.className = 'min-w-0 flex-1';
+            const title = document.createElement('span');
+            title.className = 'block truncate font-semibold text-[#403c39]';
+            title.textContent = entry.title;
+            const description = document.createElement('span');
+            description.className = 'block truncate text-xs text-[#948d88]';
+            description.textContent = entry.description || entry.handle || entry.url;
+            details.append(title, description);
+
+            const amount = document.createElement('span');
+            amount.className = 'text-right';
+            const value = document.createElement('span');
+            value.className = 'block font-bold text-[#dd6b54]';
+            value.textContent = fmtUsd(entry.amountUsd);
+            const entered = document.createElement('span');
+            entered.className = 'block text-xs text-[#9a938e]';
+            entered.textContent = `≈ ${fmtArs(entry.amountArs)} · entró en #${entry.positionAtPayment}`;
+            amount.append(value, entered);
+
+            card.append(position, avatar, details, amount);
+            board.appendChild(card);
+          });
+          lucide.createIcons();
+        } catch (error) {
+          console.error(error);
+        }
+      }
+
+      async function submitBid() {
+        if (submitting) return;
+        hide('formError');
+        const target = $('inTarget').value.trim();
+        if (!target) {
+          $('formError').textContent = 'Pegá una URL o un @handle para continuar.';
+          show('formError');
+          return;
+        }
+
+        submitting = true;
+        $('btnSubmit').disabled = true;
+        $('btnSubmit').textContent = 'Generando…';
+        try {
+          const response = await fetch('/api/bids', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              target,
+              amountUsd: bidAmount,
+            }),
+          });
+          const data = await response.json();
+          if (!response.ok) {
+            $('formError').textContent = data.error || 'Revisá los datos e intentá de nuevo.';
+            show('formError');
+            return;
+          }
+          $('inTarget').value = '';
+          openPayModal(data);
+        } catch (error) {
+          $('formError').textContent = 'No pudimos conectar con el servidor. Probá de nuevo.';
+          show('formError');
+        } finally {
+          submitting = false;
+          $('btnSubmit').disabled = false;
+          $('btnSubmit').textContent = 'Primerear';
+        }
+      }
+
+      function openPayModal(data) {
+        currentBidId = data.bidId;
+        $('aliasInput').value = data.alias || 'No disponible';
+        $('payAmount').textContent = fmtUsd(data.amountUsd);
+        $('payAmountArs').textContent = `≈ ${fmtArs(data.amountArs)} ARS · Yadio`;
+        $('qrBox').className = 'mx-auto flex min-h-[212px] w-fit items-center justify-center rounded-2xl border border-[#ece7e4] bg-white p-4';
+        $('qrBox').replaceChildren();
+        if (data.qrData && window.QRCode) {
+          new QRCode($('qrBox'), { text: data.qrData, width: 180, height: 180 });
+        } else {
+          $('qrBox').textContent = 'QR no disponible';
+          $('qrBox').className = 'mx-auto flex min-h-[212px] w-fit items-center justify-center rounded-2xl border border-[#ece7e4] bg-[#f7f4f2] px-10 text-sm text-[#9a938e]';
+        }
+        hide('outbidAlert');
+        openFlex('payModal');
+        renderPaymentStatus('loader-circle', 'Esperando tu transferencia…');
+
+        const updateCountdown = () => {
+          const seconds = Math.max(0, Math.floor((data.expiresAt - Date.now()) / 1000));
+          $('payTimer').textContent = String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');
+          if (seconds === 0) cancelPayment();
+        };
+        clearInterval(countdownTimer);
+        updateCountdown();
+        countdownTimer = setInterval(updateCountdown, 1000);
+
+        clearInterval(pollTimer);
+        pollTimer = setInterval(async () => {
+          if (!currentBidId) return;
+          try {
+            const response = await fetch(`/api/bids/${currentBidId}/status`);
+            const status = await response.json();
+            if (!response.ok) return;
+            if (status.outbid) {
+              $('outbidAlert').querySelector('span').textContent = `Te primerearon. Para quedar #1 ahora necesitás al menos ${fmtUsd(status.amountToBeatUsd)}. Podés seguir con este pago o cerrar y ofertar más alto.`;
+              openFlex('outbidAlert');
+              lucide.createIcons();
+            }
+            if (status.paymentStatus === 'UNDERPAID' || status.paymentStatus === 'OVERPAID') {
+              renderPaymentStatus('triangle-alert', 'El pago necesita revisión. No vuelvas a transferir.', 'text-[#bd806f]');
+            }
+            if (status.status === 'confirmed') {
+              stopTimers();
+              hide('payModal');
+              $('finalPos').textContent = '#' + status.projectedPosition;
+              openFlex('successModal');
+              lucide.createIcons();
+              loadBoard();
+            }
+            if (status.status === 'expired') {
+              renderPaymentStatus('clock-3', 'El tiempo de pago terminó.', 'text-[#d66b57]');
+              setTimeout(cancelPayment, 1800);
+            }
+          } catch (error) {
+            console.error(error);
+          }
+        }, 4000);
+      }
+
+      function stopTimers() {
+        clearInterval(pollTimer);
+        clearInterval(countdownTimer);
+        pollTimer = null;
+        countdownTimer = null;
+      }
+
+      function cancelPayment() {
+        stopTimers();
+        currentBidId = null;
+        hide('payModal');
+        loadBoard();
+      }
+
+      async function copyAlias() {
+        try {
+          await navigator.clipboard.writeText($('aliasInput').value);
+          renderPaymentStatus('check', 'Alias copiado, ¡a transferir!', 'text-[#5ba88d]');
+        } catch (error) {
+          renderPaymentStatus('triangle-alert', 'No pudimos copiarlo. Seleccioná el alias manualmente.', 'text-[#bd806f]');
+        }
+      }
+
+      $('decreaseBid').addEventListener('click', () => setBidAmount(-1));
+      $('increaseBid').addEventListener('click', () => setBidAmount(1));
+      $('previousPage').addEventListener('click', () => loadBoard(currentPage - 1));
+      $('nextPage').addEventListener('click', () => loadBoard(currentPage + 1));
+      $('quickBidForm').addEventListener('submit', (event) => {
+        event.preventDefault();
+        submitBid();
+      });
+      $('closePay').addEventListener('click', cancelPayment);
+      $('copyAliasBtn').addEventListener('click', copyAlias);
+      $('closeSuccess').addEventListener('click', () => {
+        hide('successModal');
+        loadBoard();
+      });
+
+      loadBoard();
+      setInterval(loadBoard, 15000);
+      lucide.createIcons();
+    </script>
+  </body>
+</html>
