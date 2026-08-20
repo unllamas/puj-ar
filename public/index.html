@@ -48,8 +48,8 @@
               Ranking público · Argentina
             </div> -->
             <h1 class="text-5xl md:text-7xl font-semibold leading-[0.94] tracking-[-0.065em] text-white">
-              Supera la oferta de tu competencia
-              <span class="text-[#003de6]"> para llegar a la cima.</span>
+              El que puja y empuja
+              <span class="text-[#003de6]"> está primero, corta.</span>
             </h1>
 
             <!-- <p id="como-funciona" class="max-w-md text-[15px] leading-7 text-white/60 sm:text-[16px]">
@@ -76,8 +76,8 @@
                   </button>
                 </div>
               </h2>
-              <p id="bidHint" class="mx-auto max-w-lg text-sm leading-5 text-neutral-500">
-                Tu monto decide el ranking. Ofertas enteras en dólares, mínimo US$1.
+              <p class="mx-auto max-w-lg text-sm leading-5 text-neutral-500">
+                Tus pesimios deciden el ranking. Ofertas enteras minimas de $1.000 pesimios.
               </p>
             </div>
 
@@ -364,8 +364,8 @@
         const arsPreview = usdArsRate
           ? `≈ ${fmtArs(bidAmount * usdArsRate)} ARS según Yadio.`
           : 'Consultando cotización USD/ARS…';
-        $('bidHint').innerHTML =
-          `Tu monto decide el ranking. Si pagás menos que el #1, igual entrás en el puesto que alcance tu oferta. Para quedar #1 necesitás al menos ${fmtUsd(minimumTopBidUsd)}`;
+        // $('bidHint').innerHTML =
+        //   `Tu monto decide el ranking. Si pagás menos que el #1, igual entrás en el puesto que alcance tu oferta. Para quedar #1 necesitás al menos ${fmtUsd(minimumTopBidUsd)}`;
       }
 
       function setBidAmount(delta) {
