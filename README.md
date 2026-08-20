@@ -15,8 +15,8 @@ Ranking argentino de sitios y perfiles de X/Twitter. Una persona ingresa una URL
 | Metadata de sitios | ✅ Integrado | Lee Open Graph, Twitter Cards, `<title>`, descripción y canonical server-side. |
 | Metadata oficial de X | 🟡 Preparado | Usa X API si se configura `X_BEARER_TOKEN`; sin token intenta metadata pública de X. |
 | Conversión USD/ARS | ✅ Integrado | Yadio consulta la cotización USD/ARS y guarda la tasa usada en cada puja. |
-| Creación de pagos | 🧪 Mock local | `PAYMENT_MODE=mock` confirma una orden hardcodeada para probar DB/UI; cambiar a `talo` para pagos reales. |
-| Verificación real de pagos | 🟡 Preparado | Webhook + consulta autenticada a Talo; requiere credenciales y URL HTTPS pública. |
+| Creación de pagos | ✅ Talo sandbox/production | `TALO_ENVIRONMENT=sandbox` o `production` selecciona el endpoint de Talo. |
+| Verificación real de pagos | ✅ Integrada | Webhook + consulta autenticada a Talo; requiere credenciales y URL HTTPS pública. |
 | Base de datos | ✅ Integración lista | `bids` es la fuente única del ranking; los visitantes ya no se guardan en InstantDB. |
 | Autenticación de usuarios | ⏳ Pendiente | No es necesaria para el MVP de puja rápida, pero será necesaria para administración y disputas. |
 | Analytics | ✅ Umami integrado | Umami registra pageviews y eventos; los visitantes no se persisten ni se muestran desde InstantDB. |
@@ -254,7 +254,7 @@ bid_started
 
 En Umami también se pueden segmentar estos funnels por `identity_type` (`x` o `website`) y por `amount_usd`.
 
-### Talo Pay — ✅ Código integrado / producción pendiente
+### Talo Pay — ✅ Integrado con selector de ambiente
 
 El backend usa [`talo-pay`](https://www.npmjs.com/package/talo-pay) para:
 
@@ -262,16 +262,25 @@ El backend usa [`talo-pay`](https://www.npmjs.com/package/talo-pay) para:
 - Entregar alias, CVU, QR/payment URL y vencimiento.
 - Validar pagos desde el webhook y desde una consulta autenticada a Talo.
 - Confirmar sólo pagos `SUCCESS` cuyo monto coincida exactamente con `amountArs`.
+- Consultar el estado autenticado mientras el modal está abierto, además de procesar el webhook.
 
-Para producción todavía faltan:
+El SDK selecciona el endpoint según `TALO_ENVIRONMENT`:
 
-- `TALO_CLIENT_ID`.
-- `TALO_CLIENT_SECRET`.
-- `TALO_USER_ID`.
-- `PUBLIC_URL` HTTPS accesible por Talo.
-- Prueba de webhook en sandbox y luego producción.
+- `sandbox` → `https://sandbox-api.talo.com.ar`
+- `production` → `https://api.talo.com.ar`
 
-Durante las pruebas de persistencia se puede usar `PAYMENT_MODE=mock`. En ese modo el backend devuelve alias, CVU, QR y estado `SUCCESS` hardcodeados, confirma la puja y persiste el registro sin llamar a Talo. El valor por defecto del código es `talo` si la variable no existe.
+Las credenciales de `TALO_CLIENT_ID`, `TALO_CLIENT_SECRET` y `TALO_USER_ID` deben corresponder al ambiente elegido. `PUBLIC_URL` debe ser una URL HTTP(S) accesible por Talo para validar el webhook; en desarrollo se puede usar un túnel HTTPS.
+
+Para pasar de sandbox a producción:
+
+```env
+TALO_ENVIRONMENT=production
+TALO_CLIENT_ID=...
+TALO_CLIENT_SECRET=...
+TALO_USER_ID=...
+```
+
+No se exponen credenciales ni el ambiente al frontend.
 
 ### Yadio — ✅ Integrado
 
@@ -388,8 +397,6 @@ TRUST_PROXY=0
 PAYMENT_TTL_MINUTES=15
 PORT=3000
 
-PAYMENT_MODE=mock
-
 UMAMI_WEBSITE_ID=
 UMAMI_API_KEY=
 INSTANT_APP_ID=
@@ -406,33 +413,103 @@ pnpm dev
 
 Con `INSTANT_APP_ID` e `INSTANT_APP_ADMIN_TOKEN` completos, el servidor persiste pujas confirmadas en InstantDB. Sin esas variables, la API de ranking responde `503` para evitar volver silenciosamente a datos temporales. Umami es independiente de InstantDB: si falta la API key, el tracker puede registrar eventos pero el contador de visitantes permanece oculto.
 
-## Prueba de persistencia sin Talo
+## Prueba de persistencia con Talo Sandbox
 
-Para probar el guardado de un website o perfil sin crear pagos:
+Esta prueba usa únicamente fondos ficticios de Talo Sandbox. Confirmar antes que `.env` tenga:
 
 ```env
-PAYMENT_MODE=mock
+TALO_ENVIRONMENT=sandbox
+TALO_USER_ID=<user_id_de_sandbox>
+TALO_CLIENT_ID=<client_id_de_sandbox>
+TALO_CLIENT_SECRET=<client_secret_de_sandbox>
+PUBLIC_URL=https://<dominio-publico>/
 ```
 
-Con el servidor levantado, enviar:
+Con el servidor levantado, crear una orden:
 
 ```bash
 curl -X POST http://localhost:3000/api/bids \
   -H 'Content-Type: application/json' \
-  -d '{"target":"https://www.mozilla.org","amountUsd":2}'
-
-curl -X POST http://localhost:3000/api/bids \
-  -H 'Content-Type: application/json' \
-  -d '{"target":"@OpenAI","amountUsd":1}'
+  -d '{"target":"https://example.com","amountUsd":1}'
 ```
 
-El modo mock devuelve alias, CVU y QR hardcodeados, confirma la puja y guarda sólo `bids` en InstantDB. El monto ARS sólo aparece en la respuesta para alimentar el modal; no se persiste. Para volver a Talo, usar `PAYMENT_MODE=talo`.
+La respuesta debe ser `201 Created` y contener `bidId`, `cvu`, `alias`, `paymentUrl`, `amountArs` y `expiresAt`. Guardar el `bidId`, el `cvu` y el `amountArs` de esa respuesta.
+
+Consultar el estado inicial:
+
+```bash
+curl http://localhost:3000/api/bids/<bidId>/status
+```
+
+El resultado esperado antes de transferir es `paymentStatus: "PENDING"`.
+
+### Simular la transferencia
+
+Talo expone en Sandbox un faucet que simula una transferencia entrante al CVU del pago. La forma recomendada en este proyecto es usar el SDK, que obtiene el token automáticamente:
+
+```bash
+TEST_CVU='<cvu_de_la_respuesta>' TEST_AMOUNT_ARS='<amountArs_de_la_respuesta>' node <<'NODE'
+require('dotenv').config();
+const { TaloClient } = require('talo-pay');
+
+(async () => {
+  if (process.env.TALO_ENVIRONMENT !== 'sandbox') {
+    throw new Error('Esta prueba sólo puede ejecutarse con TALO_ENVIRONMENT=sandbox.');
+  }
+
+  const talo = new TaloClient({
+    clientId: process.env.TALO_CLIENT_ID,
+    clientSecret: process.env.TALO_CLIENT_SECRET,
+    userId: process.env.TALO_USER_ID,
+    environment: 'sandbox',
+  });
+
+  const result = await talo.sandbox.simulateCvuTransfer(process.env.TEST_CVU, {
+    amount: Number(process.env.TEST_AMOUNT_ARS),
+  });
+  console.log(result);
+})().catch((error) => {
+  console.error(error.message);
+  process.exitCode = 1;
+});
+NODE
+```
+
+El monto simulado debe ser exactamente igual a `amountArs`. Si se envía menos o más, Talo puede dejar el pago en `UNDERPAID` u `OVERPAID` y la puja no se confirma automáticamente.
+
+### Verificar la confirmación
+
+Esperar unos segundos y consultar nuevamente:
+
+```bash
+curl http://localhost:3000/api/bids/<bidId>/status
+```
+
+El resultado esperado es:
+
+```json
+{
+  "status": "confirmed",
+  "paymentStatus": "SUCCESS"
+}
+```
+
+El primer polling puede continuar en `PENDING` mientras Talo procesa el faucet. Repetir la consulta después de unos segundos. El backend verifica el estado directamente contra Talo y, cuando recibe `SUCCESS` por el monto exacto, persiste la puja en InstantDB. Si el webhook público está operativo, también puede completar la confirmación por esa vía.
+
+Para verificar la persistencia, consultar:
+
+```bash
+curl 'http://localhost:3000/api/leaderboard?page=1'
+```
+
+La entrada confirmada aparecerá ordenada por `amountUsd`. Talo documenta el faucet como `POST /cvu/{cvu}/faucet` y la consulta del pago como `GET /payments/{paymentId}` en su [Payments API](https://docs.talo.com.ar/transfers/payments-api). También dispone de un [simulador web de transacciones Sandbox](https://docs.talo.com.ar/sandbox/simulator).
 
 ## Roadmap
 
 ### P0 — Antes de exponer pagos reales
 
-- [ ] Configurar Talo sandbox y validar creación de pagos.
+- [x] Configurar la selección sandbox/production de Talo desde una variable de entorno.
+- [x] Validar creación de pagos y transferencias en Talo sandbox.
 - [ ] Exponer `PUBLIC_URL` HTTPS y probar webhook real.
 - [ ] Definir política para pagos vencidos, duplicados, underpaid y overpaid.
 - [x] Elegir InstantDB y reemplazar el store en memoria.

@@ -14,9 +14,7 @@
     <link rel="stylesheet" href="/style.css" />
   </head>
   <body class="relative min-h-screen bg-black font-sans text-white antialiased selection:bg-white selection:text-black">
-    <div
-      class="min-h-screen overflow-hidden bg-[radial-gradient(circle_at_50%_-20%,#262626_0%,#080808_48%,#050505_100%)]"
-    >
+    <div class="min-h-screen overflow-hidden bg-[radial-gradient(circle_at_50%_-20%,#262626_0%,#000_48%,#050505_100%)]">
       <header class="absolute inset-x-0 top-0 z-20 mx-auto max-w-2xl px-2">
         <nav class="flex items-center justify-center h-20">
           <a href="/" class="flex items-center gap-2 text-2xl font-bold text-white">
@@ -41,8 +39,8 @@
             alt="Buenos Aires en arte ASCII"
             class="absolute -top-20 inset-0 -z-20 h-full w-full object-cover object-center opacity-[0.55] grayscale"
           />
-          <div class="absolute inset-0 -z-10 bg-gradient-to-b from-[#080808]/55 via-[#080808]/60 to-[#080808]"></div>
-          <div class="absolute inset-0 -z-10 bg-[radial-gradient(circle_at_center,transparent_0%,#080808_64%)]"></div>
+          <div class="absolute inset-0 -z-10 bg-gradient-to-b from-[#000]/55 via-[#000]/60 to-[#000]"></div>
+          <div class="absolute inset-0 -z-10 bg-[radial-gradient(circle_at_center,transparent_0%,#000_64%)]"></div>
 
           <div class="relative z-10 flex flex-col items-center gap-8 w-full max-w-2xl mx-auto px-2 text-center">
             <!-- <div class="flex items-center gap-2 text-xs font-medium uppercase tracking-[0.24em] text-white">
@@ -138,7 +136,7 @@
           alt="Mendoza en arte ASCII"
           class="absolute inset-0 h-full w-full object-cover object-top opacity-30 grayscale"
         />
-        <div class="absolute inset-0 bg-gradient-to-t from-[#080808] via-[#080808]/65 to-[#080808]/20"></div>
+        <div class="absolute inset-0 bg-gradient-to-t from-[#000] via-[#000]/65 to-[#000]/20"></div>
         <div class="relative flex flex-col justify-end w-full max-w-2xl mx-auto px-2">
           <div class="flex flex-col justify-between gap-8">
             <!-- <p class="max-w-md text-3xl font-semibold leading-none tracking-[-0.06em] text-white sm:text-5xl">
@@ -444,19 +442,19 @@
             );
             const podiumStyles = {
               1: {
-                row: 'bg-white/[0.07] hover:bg-white/[0.1]',
+                row: 'bg-gradient-to-l from-white/[0.2] hover:from-[#003de6]/[0.2]',
                 badge: 'bg-white text-black ring-2 ring-white/30',
                 // icon: 'crown',
                 // value: 'text-white',
               },
               2: {
-                row: 'bg-white/[0.04] hover:bg-white/[0.08]',
+                row: 'bg-gradient-to-l from-white/[0.1] hover:from-[#003de6]/[0.1]',
                 badge: 'bg-white/70 text-black ring-2 ring-white/15',
                 // icon: 'medal',
                 // value: 'text-white/80',
               },
               3: {
-                row: 'bg-white/[0.025] hover:bg-white/[0.07]',
+                row: 'bg-gradient-to-l from-white/[0.06] hover:from-[#003de6]/[0.06]',
                 badge: 'bg-white/45 text-black ring-2 ring-white/10',
                 // icon: 'award',
                 // value: 'text-white/65',
@@ -484,7 +482,7 @@
               avatar.src = 'https://api.dicebear.com/9.x/shapes/png?seed=primerea';
             };
             avatar.alt = '';
-            avatar.className = `h-10 w-10 rounded-full bg-white/10 object-cover ${podiumStyles ? 'ring-2 ring-offset-2 ring-offset-[#080808] ' + (entry.position === 1 ? 'ring-white' : entry.position === 2 ? 'ring-white/60' : 'ring-white/35') : ''}`;
+            avatar.className = `h-10 w-10 rounded-full bg-white/10 object-cover ${podiumStyles ? 'ring-2 ring-offset-2 ring-offset-[#000] ' + (entry.position === 1 ? 'ring-white' : entry.position === 2 ? 'ring-white/60' : 'ring-white/35') : ''}`;
 
             const details = document.createElement('span');
             details.className = 'min-w-0 flex-1';

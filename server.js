@@ -20,8 +20,12 @@ const METADATA_MAX_BYTES = Math.max(50_000, Number(process.env.METADATA_MAX_BYTE
 const X_API_BASE_URL = String(process.env.X_API_BASE_URL || 'https://api.x.com').replace(/\/$/, '');
 const PAGE_SIZE = 25;
 const PUBLIC_URL = String(process.env.PUBLIC_URL || '').replace(/\/$/, '');
-const TALO_ENVIRONMENT = process.env.TALO_ENVIRONMENT || 'production';
-const PAYMENT_MODE = process.env.PAYMENT_MODE === 'mock' ? 'mock' : 'talo';
+const TALO_ENVIRONMENT = String(process.env.TALO_ENVIRONMENT || 'sandbox')
+  .trim()
+  .toLowerCase();
+if (!['sandbox', 'production'].includes(TALO_ENVIRONMENT)) {
+  throw new Error('TALO_ENVIRONMENT debe ser sandbox o production.');
+}
 const TRUST_PROXY = process.env.TRUST_PROXY === '1';
 
 let yadioRateCache = { rate: null, fetchedAt: 0 };
@@ -463,26 +467,16 @@ function paymentData(payment) {
 }
 
 async function createTaloPayment({ amountArs, externalId, motive }) {
-  if (PAYMENT_MODE === 'mock') {
-    const paymentUrl = `https://example.com/mock-payment/${externalId}`;
-    return {
-      paymentId: `mock-payment-${externalId}`,
-      paymentStatus: 'SUCCESS',
-      externalId,
-      alias: 'primerea.mock',
-      cvu: '0000000000000000000000',
-      paymentUrl,
-      qrData: paymentUrl,
-      expiresAt: Date.now() + TTL_MS,
-      amount: amountArs,
-    };
+  const webhookUrl = PUBLIC_URL ? `${PUBLIC_URL}/api/webhooks/talo` : null;
+  if (!webhookUrl || !validHttpUrl(webhookUrl)) {
+    throw new Error('Falta PUBLIC_URL con una URL HTTP(S) válida para crear pagos Talo.');
   }
 
   const payment = await getTalo().payments.create({
     user_id: process.env.TALO_USER_ID,
     price: { currency: 'ARS', amount: amountArs },
     external_id: externalId,
-    webhook_url: PUBLIC_URL ? `${PUBLIC_URL}/api/webhooks/talo` : undefined,
+    webhook_url: webhookUrl,
     motive,
     payment_options: ['transfer'],
   });
@@ -493,6 +487,19 @@ async function createTaloPayment({ amountArs, externalId, motive }) {
 
 async function getTaloPayment(paymentId) {
   return paymentData(await getTalo().payments.get(paymentId));
+}
+
+async function refreshPendingTaloPayment(bid) {
+  if (!bid.paymentId) return null;
+
+  const verified = await getTaloPayment(bid.paymentId);
+  if (verified.externalId && verified.externalId !== bid.id) {
+    throw new Error('Pago Talo no coincide con la orden pendiente.');
+  }
+
+  bid.paymentStatus = verified.paymentStatus;
+  if (paymentIsConfirmed(verified, bid)) await confirmBid(bid);
+  return verified;
 }
 
 function verifyWebhookSignature(rawBody, receivedSignature) {
@@ -693,8 +700,6 @@ app.post('/api/bids', rateLimit(5, 60_000), async (req, res) => {
       paymentStatus: payment.paymentStatus,
       expiresAt: providerExpiresAt ? Math.min(bid.expiresAt, providerExpiresAt) : bid.expiresAt,
     });
-    if (PAYMENT_MODE === 'mock') await confirmBid(bid);
-
     return res.status(201).json({
       bidId: id,
       alias: payment.alias,
@@ -729,12 +734,23 @@ app.get('/api/bids/:id/status', rateLimit(60, 60_000), async (req, res) => {
     const bid = pendingBids.get(req.params.id) || (await store.get(req.params.id));
     if (!bid) return res.status(404).json({ error: 'No existe esa puja.' });
 
+    let providerPayment = null;
+    if (pendingBids.has(bid.id) && bid.paymentId) {
+      try {
+        providerPayment = await refreshPendingTaloPayment(bid);
+      } catch (error) {
+        // El webhook y el siguiente polling pueden completar la confirmación;
+        // un fallo transitorio de Talo no debe cerrar el modal del usuario.
+        console.warn(`No se pudo refrescar el pago Talo ${bid.paymentId}: ${error.message}`);
+      }
+    }
+
     const pending = pendingBids.has(bid.id);
     const position = await currentPosition(bid);
     const topAmountUsd = (await getConfirmedBids())[0]?.amount || 0;
     return res.json({
       status: pending ? bid.status : 'confirmed',
-      paymentStatus: pending ? bid.paymentStatus : 'SUCCESS',
+      paymentStatus: pending ? bid.paymentStatus : providerPayment?.paymentStatus || 'SUCCESS',
       secondsLeft: pending ? Math.max(0, Math.floor((bid.expiresAt - Date.now()) / 1000)) : 0,
       projectedPosition: position,
       outbid: pending && position > bid.initialProjectedPosition,
