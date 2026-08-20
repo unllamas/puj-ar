@@ -164,15 +164,16 @@ Umami se utiliza como fuente de analytics, no como base de datos de negocio.
 
 `public/umami-client.js` carga el tracker sólo cuando existe `UMAMI_WEBSITE_ID`. Umami registra automáticamente el pageview y recibe los eventos de producto definidos más abajo. Se envían `data-do-not-track="true"`, `data-exclude-search="true"` y `data-exclude-hash="true"` para no incorporar query strings o hashes innecesarios.
 
-#### Variable
+#### Variables
 
 ```env
 UMAMI_WEBSITE_ID=
+UMAMI_API_KEY=
 ```
 
-El `UMAMI_WEBSITE_ID` puede viajar al frontend porque es el identificador público del tracker. Esta integración usa Umami Cloud. No se agregan API keys ni URLs adicionales al proyecto.
+El `UMAMI_WEBSITE_ID` puede viajar al frontend porque es el identificador público del tracker. `UMAMI_API_KEY` se utiliza únicamente en el backend para consultar estadísticas agregadas y nunca se envía al navegador. Esta integración usa Umami Cloud; no se agregan URLs ni parámetros adicionales.
 
-La consulta privada de estadísticas agregadas de Umami requiere una API key según su API oficial; por eso no se implementa dentro de este MVP con la configuración de un único ID. Si más adelante necesitamos mostrar el contador dentro de Primereá, las opciones son habilitar una Share URL pública o agregar una credencial de servidor.
+Si `UMAMI_API_KEY` no está configurada, el backend no consulta estadísticas y el contador de visitantes permanece oculto en la UI.
 
 #### Eventos implementados
 
@@ -321,6 +322,12 @@ Query params:
 
 Devuelve `pageSize: 25`, total, páginas, mínimo general, mínimo para #1, tasa USD/ARS y las entradas confirmadas, incluyendo `confirmedAt` para mostrar hace cuánto se confirmó cada puja.
 
+Si `UMAMI_API_KEY` está configurada, también devuelve `visitors24h`. Si no está configurada o Umami no responde, devuelve `visitors24h: null` y la UI oculta el contador.
+
+### `GET /api/analytics/summary`
+
+Consulta Umami server-side y devuelve únicamente `visitors24h` y `updatedAt`. Requiere `UMAMI_WEBSITE_ID` y `UMAMI_API_KEY`.
+
 ### `POST /api/bids`
 
 Body mínimo:
@@ -384,6 +391,7 @@ PORT=3000
 PAYMENT_MODE=mock
 
 UMAMI_WEBSITE_ID=
+UMAMI_API_KEY=
 INSTANT_APP_ID=
 INSTANT_APP_ADMIN_TOKEN=
 ```
@@ -396,7 +404,7 @@ cp .env.example .env
 pnpm dev
 ```
 
-Con `INSTANT_APP_ID` e `INSTANT_APP_ADMIN_TOKEN` completos, el servidor persiste pujas confirmadas en InstantDB. Sin esas variables, la API de ranking responde `503` para evitar volver silenciosamente a datos temporales. Umami es independiente de InstantDB: si no se configura el ID, simplemente no se cargan los eventos.
+Con `INSTANT_APP_ID` e `INSTANT_APP_ADMIN_TOKEN` completos, el servidor persiste pujas confirmadas en InstantDB. Sin esas variables, la API de ranking responde `503` para evitar volver silenciosamente a datos temporales. Umami es independiente de InstantDB: si falta la API key, el tracker puede registrar eventos pero el contador de visitantes permanece oculto.
 
 ## Prueba de persistencia sin Talo
 

@@ -19,6 +19,11 @@
             <span>primereá<span class="text-[#ed725b]">.ar</span></span>
           </a>
 
+          <div id="visitorPill" class="mt-5 hidden items-center gap-2 rounded-full bg-[#f5f2ef] px-2 py-1 text-[14px] text-[#716d69] shadow-[0_1px_2px_rgba(45,42,40,0.03)]">
+            <span class="rounded-full bg-[#ed725b] px-2 py-0.5 text-[12px] font-medium text-white">En vivo</span>
+            <span><span id="visitCount">0</span> visitantes en 24 hs</span>
+          </div>
+
         </div>
       </header>
 
@@ -319,6 +324,12 @@
           if (!bidAmountTouched && bidAmount !== defaultBidAmount) {
             bidAmount = defaultBidAmount;
             return loadBoard(currentPage);
+          }
+          if (data.visitors24h === null || data.visitors24h === undefined) {
+            hide('visitorPill');
+          } else {
+            $('visitCount').textContent = Number(data.visitors24h).toLocaleString('es-AR');
+            openFlex('visitorPill');
           }
           entries = data.entries || [];
           currentPage = data.page || 1;

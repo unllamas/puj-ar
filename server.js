@@ -5,6 +5,7 @@ const dns = require('dns').promises;
 const express = require('express');
 const net = require('net');
 const path = require('path');
+const { getClientConfig: getUmamiClientConfig, getVisitors24h } = require('./umami');
 const {
   appId: INSTANT_APP_ID,
   bidsStore,
@@ -27,7 +28,6 @@ const PUBLIC_URL = String(process.env.PUBLIC_URL || '').replace(/\/$/, '');
 const TALO_ENVIRONMENT = process.env.TALO_ENVIRONMENT || 'production';
 const PAYMENT_MODE = process.env.PAYMENT_MODE === 'mock' ? 'mock' : 'talo';
 const TRUST_PROXY = process.env.TRUST_PROXY === '1';
-const UMAMI_WEBSITE_ID = String(process.env.UMAMI_WEBSITE_ID || '').trim();
 
 let yadioRateCache = { rate: null, fetchedAt: 0 };
 
@@ -553,12 +553,14 @@ app.use(express.static(path.join(__dirname, 'public')));
 app.get('/api/config', (req, res) => {
   res.json({
     instantAppId: INSTANT_APP_ID || null,
-    umami: {
-      enabled: Boolean(UMAMI_WEBSITE_ID),
-      websiteId: UMAMI_WEBSITE_ID || null,
-      trackerUrl: UMAMI_WEBSITE_ID ? 'https://cloud.umami.is/script.js' : null,
-    },
+    umami: getUmamiClientConfig(),
   });
+});
+
+app.get('/api/analytics/summary', rateLimit(30, 60_000), async (req, res) => {
+  const summary = await getVisitors24h();
+  if (!summary) return res.status(503).json({ error: 'Analytics todavía no está configurado.' });
+  return res.json({ provider: 'umami', ...summary });
 });
 
 app.get('/api/leaderboard', async (req, res) => {
@@ -581,6 +583,7 @@ app.get('/api/leaderboard', async (req, res) => {
       minimumTopBidUsd: await minimumTopBidUsd(),
       topAmountUsd,
       usdArsRate,
+      visitors24h: (await getVisitors24h())?.visitors24h ?? null,
       page: safePage,
       pageSize: PAGE_SIZE,
       total,
