@@ -7,6 +7,7 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://unpkg.com/lucide@latest"></script>
     <script src="https://cdn.jsdelivr.net/gh/davidshimjs/qrcodejs/qrcode.min.js"></script>
+    <script src="/umami-client.js"></script>
     <script type="module" src="/instant-client.js"></script>
   </head>
   <body class="min-h-screen bg-[#fdfbf9] font-sans text-[#2d2a28] antialiased">
@@ -18,10 +19,6 @@
             <span>primereá<span class="text-[#ed725b]">.ar</span></span>
           </a>
 
-          <div class="mt-5 flex items-center gap-2 rounded-full bg-[#f5f2ef] px-2 py-1 text-[14px] text-[#716d69] shadow-[0_1px_2px_rgba(45,42,40,0.03)]">
-            <span class="rounded-full bg-[#ed725b] px-2 py-0.5 text-[12px] font-medium text-white">En vivo</span>
-            <span><span id="visitCount">0</span> visitas en 24 hs</span>
-          </div>
         </div>
       </header>
 
@@ -188,6 +185,19 @@
       const $ = (id) => document.getElementById(id);
       const fmtUsd = (value) => 'US$' + Number(value).toLocaleString('en-US', { maximumFractionDigits: 0 });
       const fmtArs = (value) => '$' + Number(value).toLocaleString('es-AR', { maximumFractionDigits: 0 });
+      const track = (name, data) => window.trackUmamiEvent?.(name, data);
+      function identityTypeForTarget(value) {
+        const candidate = String(value || '').trim();
+        if (candidate.startsWith('@')) return 'x';
+        try {
+          const withProtocol = /^[a-z][a-z\d+.-]*:\/\//i.test(candidate) ? candidate : `https://${candidate}`;
+          const host = new URL(withProtocol).hostname.toLowerCase().replace(/^www\./, '');
+          if (host === 'x.com' || host === 'twitter.com') return 'x';
+        } catch (error) {
+          return 'website';
+        }
+        return 'website';
+      }
       function timeAgo(timestamp) {
         const elapsedSeconds = Math.max(0, Math.floor((Date.now() - Number(timestamp)) / 1000));
         if (!Number.isFinite(elapsedSeconds) || elapsedSeconds < 60) return 'Hace un momento';
@@ -310,7 +320,6 @@
             bidAmount = defaultBidAmount;
             return loadBoard(currentPage);
           }
-          $('visitCount').textContent = Number(data.visits24h || 0).toLocaleString('es-AR');
           entries = data.entries || [];
           currentPage = data.page || 1;
           pageSize = data.pageSize || 25;
@@ -336,6 +345,10 @@
             card.href = entry.url;
             card.target = '_blank';
             card.rel = 'noopener noreferrer nofollow';
+            card.addEventListener('click', () => track('leaderboard_entry_clicked', {
+              position: entry.position,
+              identity_type: entry.identityType,
+            }));
             const podiumStyles = {
               1: {
                 row: 'bg-[#fffaf0] hover:bg-[#fff5dc]',
@@ -420,6 +433,10 @@
           return;
         }
 
+        track('bid_started', {
+          identity_type: identityTypeForTarget(target),
+          amount_usd: bidAmount,
+        });
         submitting = true;
         $('btnSubmit').disabled = true;
         $('btnSubmit').textContent = 'Generando…';
@@ -434,14 +451,20 @@
           });
           const data = await response.json();
           if (!response.ok) {
+            track('bid_creation_failed', { reason: 'server_validation' });
             $('formError').textContent = data.error || 'Revisá los datos e intentá de nuevo.';
             show('formError');
             return;
           }
           $('inTarget').value = '';
           updateTargetIcon();
+          track('payment_modal_opened', {
+            amount_usd: data.amountUsd,
+            projected_position: data.projectedPosition,
+          });
           openPayModal(data);
         } catch (error) {
+          track('bid_creation_failed', { reason: 'network' });
           $('formError').textContent = 'No pudimos conectar con el servidor. Probá de nuevo.';
           show('formError');
         } finally {
@@ -464,6 +487,7 @@
           $('qrBox').textContent = 'QR no disponible';
           $('qrBox').className = 'mx-auto flex min-h-[212px] w-fit items-center justify-center rounded-2xl border border-[#ece7e4] bg-[#f7f4f2] px-10 text-sm text-[#9a938e]';
         }
+        $('outbidAlert').dataset.tracked = '';
         hide('outbidAlert');
         openFlex('payModal');
         renderPaymentStatus('loader-circle', 'Esperando tu transferencia…');
@@ -484,7 +508,9 @@
             const response = await fetch(`/api/bids/${currentBidId}/status`);
             const status = await response.json();
             if (!response.ok) return;
-            if (status.outbid) {
+            if (status.outbid && !$('outbidAlert').dataset.tracked) {
+              $('outbidAlert').dataset.tracked = 'true';
+              track('bid_outbid', { amount_usd: bidAmount });
               $('outbidAlert').querySelector('span').textContent = `Te primerearon. Para quedar #1 ahora necesitás al menos ${fmtUsd(status.amountToBeatUsd)}. Podés seguir con este pago o cerrar y ofertar más alto.`;
               openFlex('outbidAlert');
               lucide.createIcons();
@@ -493,6 +519,10 @@
               renderPaymentStatus('triangle-alert', 'El pago necesita revisión. No vuelvas a transferir.', 'text-[#bd806f]');
             }
             if (status.status === 'confirmed') {
+              track('bid_confirmed', {
+                amount_usd: bidAmount,
+                position: status.projectedPosition,
+              });
               stopTimers();
               hide('payModal');
               $('finalPos').textContent = '#' + status.projectedPosition;
@@ -502,6 +532,7 @@
               loadBoard();
             }
             if (status.status === 'expired') {
+              track('payment_expired', { amount_usd: bidAmount });
               renderPaymentStatus('clock-3', 'El tiempo de pago terminó.', 'text-[#d66b57]');
               setTimeout(cancelPayment, 1800);
             }
@@ -528,16 +559,29 @@
       async function copyAlias() {
         try {
           await navigator.clipboard.writeText($('aliasInput').value);
+          track('payment_alias_copied');
           renderPaymentStatus('check', 'Alias copiado, ¡a transferir!', 'text-[#5ba88d]');
         } catch (error) {
           renderPaymentStatus('triangle-alert', 'No pudimos copiarlo. Seleccioná el alias manualmente.', 'text-[#bd806f]');
         }
       }
 
-      $('decreaseBid').addEventListener('click', () => setBidAmount(-1));
-      $('increaseBid').addEventListener('click', () => setBidAmount(1));
-      $('previousPage').addEventListener('click', () => loadBoard(currentPage - 1));
-      $('nextPage').addEventListener('click', () => loadBoard(currentPage + 1));
+      $('decreaseBid').addEventListener('click', () => {
+        track('bid_amount_adjusted', { direction: 'decrease', amount_usd: Math.max(minBid, bidAmount - bidStep) });
+        setBidAmount(-1);
+      });
+      $('increaseBid').addEventListener('click', () => {
+        track('bid_amount_adjusted', { direction: 'increase', amount_usd: bidAmount + bidStep });
+        setBidAmount(1);
+      });
+      $('previousPage').addEventListener('click', () => {
+        track('leaderboard_page_changed', { direction: 'previous', page: currentPage - 1 });
+        loadBoard(currentPage - 1);
+      });
+      $('nextPage').addEventListener('click', () => {
+        track('leaderboard_page_changed', { direction: 'next', page: currentPage + 1 });
+        loadBoard(currentPage + 1);
+      });
       $('quickBidForm').addEventListener('submit', (event) => {
         event.preventDefault();
         submitBid();

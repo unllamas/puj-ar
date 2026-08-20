@@ -17,9 +17,9 @@ Ranking argentino de sitios y perfiles de X/Twitter. Una persona ingresa una URL
 | Conversión USD/ARS | ✅ Integrado | Yadio consulta la cotización USD/ARS y guarda la tasa usada en cada puja. |
 | Creación de pagos | 🧪 Mock local | `PAYMENT_MODE=mock` confirma una orden hardcodeada para probar DB/UI; cambiar a `talo` para pagos reales. |
 | Verificación real de pagos | 🟡 Preparado | Webhook + consulta autenticada a Talo; requiere credenciales y URL HTTPS pública. |
-| Base de datos | ✅ Integración lista | `bids` es la fuente única del ranking; `visits` conserva sólo la métrica anónima de 24 horas. |
+| Base de datos | ✅ Integración lista | `bids` es la fuente única del ranking; los visitantes ya no se guardan en InstantDB. |
 | Autenticación de usuarios | ⏳ Pendiente | No es necesaria para el MVP de puja rápida, pero será necesaria para administración y disputas. |
-| Visitas últimas 24 hs | ✅ InstantDB | Guarda un hash anónimo por visitante y ventana móvil de 24 hs; el hash crudo no es público. |
+| Analytics | ✅ Umami integrado | Umami registra pageviews y eventos; los visitantes no se persisten ni se muestran desde InstantDB. |
 
 ## Flujos funcionales
 
@@ -131,15 +131,9 @@ Se crea una fila únicamente después de que el pago se confirma. Contiene sólo
 
 No se guardan estados de pago, alias, CVU, QR, importe ARS, tasa Yadio, posiciones calculadas ni títulos HTML. Mientras el pago está pendiente, la puja vive sólo en memoria para poder completar el flujo; si el proceso se reinicia, esa operación pendiente no se recupera.
 
-### `visits`
+### Visitantes y analytics
 
-Una fila por visitante anónimo aproximado:
-
-- `visitorKey`: hash irreversible; no se guarda la IP cruda.
-- `lastSeenAt`: timestamp indexado.
-- `path`: por ahora `/`.
-
-La consulta cuenta filas con `lastSeenAt` dentro de las últimas 24 horas y limpia las vencidas. `visits` es privado; sólo se publica el agregado `visits24h` mediante `/api/leaderboard`.
+Los visitantes no se guardan en InstantDB ni se muestran desde el ranking. Umami administra pageviews y eventos de forma independiente.
 
 ### Registro de ranking
 
@@ -161,6 +155,103 @@ El registro persistido queda reducido a:
 El #1 siempre es `bids[0]` después de ordenar por `amount DESC, createAt ASC`. La API conserva `amountUsd` como nombre de entrada/salida para no acoplar la UI al nombre interno de la DB.
 
 ## Integraciones
+
+### Umami — ✅ Integrado
+
+Umami se utiliza como fuente de analytics, no como base de datos de negocio.
+
+#### Tracking del navegador
+
+`public/umami-client.js` carga el tracker sólo cuando existe `UMAMI_WEBSITE_ID`. Umami registra automáticamente el pageview y recibe los eventos de producto definidos más abajo. Se envían `data-do-not-track="true"`, `data-exclude-search="true"` y `data-exclude-hash="true"` para no incorporar query strings o hashes innecesarios.
+
+#### Variable
+
+```env
+UMAMI_WEBSITE_ID=
+```
+
+El `UMAMI_WEBSITE_ID` puede viajar al frontend porque es el identificador público del tracker. Esta integración usa Umami Cloud. No se agregan API keys ni URLs adicionales al proyecto.
+
+La consulta privada de estadísticas agregadas de Umami requiere una API key según su API oficial; por eso no se implementa dentro de este MVP con la configuración de un único ID. Si más adelante necesitamos mostrar el contador dentro de Primereá, las opciones son habilitar una Share URL pública o agregar una credencial de servidor.
+
+#### Eventos implementados
+
+Los nombres están en `snake_case`, tienen menos de 50 caracteres y no incluyen target, alias, CVU, payment ID ni otros datos sensibles.
+
+| Evento | Cuándo se dispara | Datos |
+| --- | --- | --- |
+| `bid_started` | Se envía el formulario con una URL o handle | `identity_type`, `amount_usd` |
+| `bid_creation_failed` | El backend rechaza la puja o falla la conexión | `reason` |
+| `payment_modal_opened` | Se crea la orden y se abre el modal | `amount_usd`, `projected_position` |
+| `bid_amount_adjusted` | Se usa `+` o `−` | `direction`, `amount_usd` |
+| `payment_alias_copied` | Se copia el alias | — |
+| `bid_outbid` | Otra puja cambia la posición proyectada | `amount_usd` |
+| `payment_expired` | Se vence el tiempo de pago | `amount_usd` |
+| `bid_confirmed` | El frontend detecta la confirmación de Talo | `amount_usd`, `position` |
+| `leaderboard_entry_clicked` | Se abre una ficha del ranking | `position`, `identity_type` |
+| `leaderboard_page_changed` | Se cambia de página | `direction`, `page` |
+
+#### Eventos candidatos para una segunda etapa
+
+Todavía no se implementan porque necesitan decisiones de producto o de backend:
+
+- `metadata_resolved`: permitiría medir si se pudo obtener correctamente la foto y descripción.
+- `metadata_fallback_used`: permitiría detectar sitios que bloquean el resolver o perfiles de X sin datos públicos.
+- `payment_status_checked`: útil para medir latencia, pero puede generar demasiado volumen.
+- `payment_underpaid` y `payment_overpaid`: útiles para soporte y prevención de errores.
+- `talo_webhook_received`: mejor para observabilidad del backend que para funnels de usuario.
+- `ranking_refreshed`: no conviene como evento de producto porque el frontend actualiza cada 15 segundos.
+
+#### Funnels recomendados
+
+Los funnels se pueden crear en el panel de Umami usando los eventos anteriores. No hace falta crear otra tabla ni guardar estados en InstantDB.
+
+**Funnel principal: de visita a puja confirmada**
+
+```text
+Pageview /
+→ bid_started
+→ payment_modal_opened
+→ bid_confirmed
+```
+
+Mide la conversión completa de visitante a participante confirmado.
+
+**Funnel de pago**
+
+```text
+bid_started
+→ payment_modal_opened
+→ payment_alias_copied
+→ bid_confirmed
+```
+
+Mide si el problema está en la generación de la orden, en la transferencia o en la confirmación.
+
+**Funnel de competencia**
+
+```text
+payment_modal_opened
+→ bid_outbid
+→ bid_amount_adjusted
+→ payment_modal_opened
+→ bid_confirmed
+```
+
+Mide cuántas personas continúan después de ser sobrepujadas.
+
+**Funnel de calidad de metadata**
+
+Se podrá activar cuando implementemos `metadata_resolved` y `metadata_fallback_used`:
+
+```text
+bid_started
+→ metadata_resolved
+→ payment_modal_opened
+→ bid_confirmed
+```
+
+En Umami también se pueden segmentar estos funnels por `identity_type` (`x` o `website`) y por `amount_usd`.
 
 ### Talo Pay — ✅ Código integrado / producción pendiente
 
@@ -199,7 +290,7 @@ La consulta prevista es el endpoint de usuarios por username con los campos de p
 
 El backend usa [`@instantdb/admin`](https://www.instantdb.com/docs/backend) desde `instant-db.js`. El frontend carga [`@instantdb/core`](https://www.instantdb.com/docs/start-vanilla) como ESM y se suscribe directamente a `bids` para refrescar el ranking después de una confirmación.
 
-Los permisos de [`instant.perms.ts`](./instant.perms.ts) dejan `bids` públicos en lectura porque sólo contienen datos del ranking. `visits` permanece privado y las escrituras se realizan únicamente desde el backend con `INSTANT_APP_ADMIN_TOKEN`.
+Los permisos de [`instant.perms.ts`](./instant.perms.ts) dejan `bids` públicos en lectura porque sólo contienen datos del ranking. Las escrituras de `bids` se realizan únicamente desde el backend con `INSTANT_APP_ADMIN_TOKEN`.
 
 Para conectar otro app o preparar un entorno nuevo:
 
@@ -228,7 +319,7 @@ Query params:
 - `page`: página, inicia en `1`.
 - `amountUsd`: monto para calcular la posición proyectada.
 
-Devuelve `pageSize: 25`, total, páginas, mínimo general, mínimo para #1, tasa USD/ARS, `visits24h` y las entradas confirmadas, incluyendo `confirmedAt` para mostrar hace cuánto se confirmó cada puja.
+Devuelve `pageSize: 25`, total, páginas, mínimo general, mínimo para #1, tasa USD/ARS y las entradas confirmadas, incluyendo `confirmedAt` para mostrar hace cuánto se confirmó cada puja.
 
 ### `POST /api/bids`
 
@@ -262,7 +353,8 @@ Recibe eventos de Talo. Si existe `TALO_WEBHOOK_SECRET`, valida HMAC antes de co
 - Headers de seguridad HTTP y respuestas API sin cache.
 - Sanitización de texto y validación de URLs.
 - Resolver de metadata con timeout, límite de bytes, redirects limitados y bloqueo de IPs privadas para reducir SSRF.
-- Tracking de visitantes sin persistir IP cruda; usa hash con salt y ventana móvil de 24 horas.
+- El frontend sólo recibe el website id público de Umami.
+- El frontend no envía a Umami target, alias, CVU, payment ID ni URLs introducidas por el usuario.
 
 ## Variables de entorno
 
@@ -284,7 +376,6 @@ METADATA_TIMEOUT_SECONDS=5
 METADATA_MAX_BYTES=500000
 X_BEARER_TOKEN=
 X_API_BASE_URL=https://api.x.com
-VISITOR_HASH_SALT=
 TRUST_PROXY=0
 
 PAYMENT_TTL_MINUTES=15
@@ -292,6 +383,7 @@ PORT=3000
 
 PAYMENT_MODE=mock
 
+UMAMI_WEBSITE_ID=
 INSTANT_APP_ID=
 INSTANT_APP_ADMIN_TOKEN=
 ```
@@ -304,7 +396,7 @@ cp .env.example .env
 pnpm dev
 ```
 
-Con `INSTANT_APP_ID` e `INSTANT_APP_ADMIN_TOKEN` completos, el servidor persiste pujas confirmadas y visitas en InstantDB. Sin esas variables, la API de ranking responde `503` para evitar volver silenciosamente a datos temporales.
+Con `INSTANT_APP_ID` e `INSTANT_APP_ADMIN_TOKEN` completos, el servidor persiste pujas confirmadas en InstantDB. Sin esas variables, la API de ranking responde `503` para evitar volver silenciosamente a datos temporales. Umami es independiente de InstantDB: si no se configura el ID, simplemente no se cargan los eventos.
 
 ## Prueba de persistencia sin Talo
 
@@ -336,7 +428,7 @@ El modo mock devuelve alias, CVU y QR hardcodeados, confirma la puja y guarda s�
 - [ ] Exponer `PUBLIC_URL` HTTPS y probar webhook real.
 - [ ] Definir política para pagos vencidos, duplicados, underpaid y overpaid.
 - [x] Elegir InstantDB y reemplazar el store en memoria.
-- [x] Persistir `bids` confirmadas y visitas únicas de 24 horas.
+- [x] Persistir únicamente `bids` confirmadas.
 - [x] Crear/configurar el app InstantDB, cargar credenciales y ejecutar `push schema` / `push perms`.
 - [ ] Incorporar idempotencia persistente para webhooks y creación de pagos.
 - [ ] Registrar auditoría de cambios de posición y cotización usada.
@@ -347,7 +439,9 @@ El modo mock devuelve alias, CVU y QR hardcodeados, confirma la puja y guarda s�
 - [ ] Agregar cache persistente de metadata con fecha de actualización.
 - [ ] Definir qué hacer si un sitio no publica Open Graph o cambia su metadata después del pago.
 - [ ] Incorporar dashboard administrativo para revisar pagos y pujas.
-- [x] Persistir y consultar métricas reales de visitantes de las últimas 24 horas.
+- [x] Integrar Umami para pageviews y eventos de producto.
+- [x] Instrumentar eventos principales de puja, pago y ranking.
+- [ ] Crear los funnels recomendados en el panel de Umami y validar tasas reales.
 
 ### P2 — Producto
 
@@ -362,12 +456,13 @@ El modo mock devuelve alias, CVU y QR hardcodeados, confirma la puja y guarda s�
 ```text
 .
 ├── public/
-│   ├── index.html       # UI, ranking, paginación y modales
-│   └── instant-client.js # Cliente público vanilla + suscripción del ranking
-├── instant.schema.ts    # Schema reducido de bids y visits
+│   ├── index.html        # UI, ranking, paginación, modales y eventos
+│   ├── instant-client.js # Cliente público vanilla + suscripción del ranking
+│   └── umami-client.js   # Carga condicional del tracker y cola de eventos
+├── instant.schema.ts     # Schema reducido de bids
 ├── instant.perms.ts     # Lectura pública de bids; escrituras sólo backend
 ├── instant-db.js        # Adaptadores del Admin SDK
-├── server.js            # API, lógica de ranking, metadata, Yadio y Talo
+├── server.js             # API, lógica de ranking, metadata, Yadio y Talo
 ├── .env.example         # Configuración documentada
 ├── package.json
 └── README.md

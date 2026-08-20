@@ -13,13 +13,6 @@ const schema = i.schema({
       imageUrl: i.string().optional(),
       sourceUrl: i.string(),
     }),
-
-    // One row per anonymous visitor hash, used only for the 24h aggregate.
-    visits: i.entity({
-      visitorKey: i.string().unique().indexed(),
-      lastSeenAt: i.number().indexed(),
-      path: i.string(),
-    }),
   },
 });
 

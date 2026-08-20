@@ -69,38 +69,10 @@ const bidsStore = {
   },
 };
 
-const visitsStore = {
-  async upsert(visitorKey, visitedAt, path) {
-    const result = await getDb().query({ visits: { $: { where: { visitorKey } } } });
-    const existing = result?.visits?.[0];
-    const entityId = existing?.id || id();
-    await getDb().transact(
-      getDb().tx.visits[entityId].update({
-        visitorKey,
-        lastSeenAt: visitedAt,
-        path: path || '/',
-      }),
-    );
-    return { id: entityId, visitorKey, lastSeenAt: visitedAt, path: path || '/' };
-  },
-  async list() {
-    const result = await getDb().query({ visits: {} });
-    return result?.visits || [];
-  },
-  async remove(visitorKey) {
-    const result = await getDb().query({ visits: { $: { where: { visitorKey } } } });
-    const existing = result?.visits?.[0];
-    if (!existing) return false;
-    await getDb().transact(getDb().tx.visits[existing.id].delete());
-    return true;
-  },
-};
-
 module.exports = {
   appId,
   bidsStore,
   getDb,
   instantConfigError,
   isInstantConfigured,
-  visitsStore,
 };

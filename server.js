@@ -10,7 +10,6 @@ const {
   bidsStore,
   instantConfigError,
   isInstantConfigured,
-  visitsStore,
 } = require('./instant-db');
 
 const app = express();
@@ -23,62 +22,23 @@ const YADIO_RATE_CACHE_MS = Math.max(10, Number(process.env.YADIO_RATE_CACHE_SEC
 const METADATA_TIMEOUT_MS = Math.max(1, Number(process.env.METADATA_TIMEOUT_SECONDS || 5)) * 1000;
 const METADATA_MAX_BYTES = Math.max(50_000, Number(process.env.METADATA_MAX_BYTES || 500_000));
 const X_API_BASE_URL = String(process.env.X_API_BASE_URL || 'https://api.x.com').replace(/\/$/, '');
-const VISIT_WINDOW_MS = 24 * 60 * 60 * 1000;
-const VISITOR_HASH_SALT = process.env.VISITOR_HASH_SALT || crypto.randomBytes(32).toString('hex');
 const PAGE_SIZE = 25;
 const PUBLIC_URL = String(process.env.PUBLIC_URL || '').replace(/\/$/, '');
 const TALO_ENVIRONMENT = process.env.TALO_ENVIRONMENT || 'production';
 const PAYMENT_MODE = process.env.PAYMENT_MODE === 'mock' ? 'mock' : 'talo';
 const TRUST_PROXY = process.env.TRUST_PROXY === '1';
+const UMAMI_WEBSITE_ID = String(process.env.UMAMI_WEBSITE_ID || '').trim();
 
 let yadioRateCache = { rate: null, fetchedAt: 0 };
 
 const store = bidsStore;
 const pendingBids = new Map();
 
-/* Visitantes anónimos persistidos en InstantDB; la API sólo expone el agregado. */
-const metrics = {
-  recordVisitor: (visitorKey, visitedAt, requestPath) => visitsStore.upsert(visitorKey, visitedAt, requestPath),
-  prune: async () => {
-    const cutoff = Date.now() - VISIT_WINDOW_MS;
-    const visitors = await visitsStore.list();
-    await Promise.all(
-      visitors
-        .filter((visitor) => Number(visitor.lastSeenAt) < cutoff)
-        .map((visitor) => visitsStore.remove(visitor.visitorKey)),
-    );
-  },
-  visitors24h: async () => {
-    await metrics.prune();
-    const cutoff = Date.now() - VISIT_WINDOW_MS;
-    const visitors = await visitsStore.list();
-    return visitors.filter((visitor) => Number(visitor.lastSeenAt) >= cutoff).length;
-  },
-};
-
 function ensureInstantConfigured() {
   if (!isInstantConfigured()) {
     throw instantConfigError();
   }
 }
-
-async function recordPageVisit(req) {
-  if (req.method !== 'GET' || req.path !== '/' || /bot|crawler|spider|headless/i.test(req.get('user-agent') || '')) return;
-  ensureInstantConfigured();
-  const now = Date.now();
-  const day = new Date(now).toISOString().slice(0, 10);
-  const source = `${day}:${VISITOR_HASH_SALT}:${req.ip}:${req.get('user-agent') || 'unknown'}`;
-  const visitorKey = crypto.createHash('sha256').update(source).digest('hex');
-  await metrics.recordVisitor(visitorKey, now, req.path);
-}
-
-/* El tracking no bloquea la respuesta HTML; los errores quedan visibles en logs. */
-app.use((req, res, next) => {
-  recordPageVisit(req).catch((error) => {
-    if (error.message !== instantConfigError().message) console.warn(`No se pudo guardar la visita: ${error.message}`);
-  });
-  next();
-});
 
 /* ============================================================
    SEGURIDAD Y VALIDACIÓN
@@ -591,7 +551,14 @@ app.use(express.static(path.join(__dirname, 'public')));
    ============================================================ */
 
 app.get('/api/config', (req, res) => {
-  res.json({ instantAppId: INSTANT_APP_ID || null });
+  res.json({
+    instantAppId: INSTANT_APP_ID || null,
+    umami: {
+      enabled: Boolean(UMAMI_WEBSITE_ID),
+      websiteId: UMAMI_WEBSITE_ID || null,
+      trackerUrl: UMAMI_WEBSITE_ID ? 'https://cloud.umami.is/script.js' : null,
+    },
+  });
 });
 
 app.get('/api/leaderboard', async (req, res) => {
@@ -614,7 +581,6 @@ app.get('/api/leaderboard', async (req, res) => {
       minimumTopBidUsd: await minimumTopBidUsd(),
       topAmountUsd,
       usdArsRate,
-      visits24h: await metrics.visitors24h(),
       page: safePage,
       pageSize: PAGE_SIZE,
       total,

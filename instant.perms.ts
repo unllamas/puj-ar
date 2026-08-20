@@ -1,6 +1,5 @@
 // Bids contain only public leaderboard data, so anonymous visitors can read
-// them. Visitor hashes remain private and every write still goes through the
-// backend Admin SDK.
+// them. Analytics data lives in Umami and never enters InstantDB.
 export default {
   $default: {
     allow: {
