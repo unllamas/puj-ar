@@ -186,8 +186,17 @@
               aria-live="polite"
             >
               <div class="flex flex-col items-center gap-2 text-center text-black">
-                <i data-lucide="loader-circle" class="size-7 animate-spin"></i>
+                <span id="paymentVerificationIcon" class="size-7">
+                  <i data-lucide="loader-circle" class="size-7 animate-spin"></i>
+                </span>
                 <span id="paymentVerificationText" class="text-xs font-semibold">Verificando pago…</span>
+                <button
+                  id="paymentVerificationClose"
+                  type="button"
+                  class="hidden mt-1 rounded-lg bg-black px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-black/75"
+                >
+                  Cerrar
+                </button>
               </div>
             </div>
           </div>
@@ -201,7 +210,6 @@
           <div class="flex items-center justify-between w-full">
             <p class="text-xs uppercase tracking-wide text-white/40">Alias</p>
 
-            <!-- <p id="payStatus" class="flex items-center justify-center gap-2 text-sm text-white/50"></p> -->
           </div>
           <div id="aliasPaymentContent" class="flex gap-2 transition-[filter] duration-300">
             <input
@@ -381,22 +389,35 @@
         loadBoard(currentPage);
       }
 
-      // function renderPaymentStatus(icon, message, className = 'text-white/50') {
-      //   $('payStatus').className = `flex items-center justify-center gap-2 text-sm ${className}`;
-      //   $('payStatus').innerHTML = `<i data-lucide="${icon}" class="h-4 w-4"></i>${message}`;
-      //   lucide.createIcons();
-      // }
+      function setPaymentOverlay(mode = 'hidden', message = '') {
+        const isVisible = mode !== 'hidden';
+        const isError = mode === 'error';
+        const icon = document.createElement('i');
+        icon.dataset.lucide = isError ? 'triangle-alert' : 'loader-circle';
+        icon.className = `size-7${isError ? '' : ' animate-spin'}`;
+        $('paymentVerificationIcon').className = `size-7${isError ? ' text-black' : ''}`;
+        $('paymentVerificationIcon').replaceChildren(icon);
+        $('paymentVerificationText').textContent = message;
+        $('paymentVerificationClose').classList.toggle('hidden', !isError);
+        $('paymentVerificationOverlay').classList.toggle('hidden', !isVisible);
+        $('paymentVerificationOverlay').classList.toggle('flex', isVisible);
+        $('paymentVerificationOverlay').classList.toggle('pointer-events-none', !isError);
+        $('paymentVerificationOverlay').classList.toggle('pointer-events-auto', isError);
+        $('qrBox').classList.toggle('blur-sm', isVisible);
+        $('aliasPaymentContent').classList.toggle('blur-sm', isVisible);
+        $('copyAliasBtn').disabled = isVisible;
+        $('mockPayBtn').disabled = isVisible;
+        $('payModal').setAttribute('aria-busy', String(mode === 'verifying'));
+        if (isVisible) lucide.createIcons();
+      }
 
       function setPaymentVerifying(isVerifying, message = 'Verificando pago…') {
-        $('qrBox').classList.toggle('blur-sm', isVerifying);
-        $('aliasPaymentContent').classList.toggle('blur-sm', isVerifying);
-        $('paymentVerificationOverlay').classList.toggle('hidden', !isVerifying);
-        $('paymentVerificationOverlay').classList.toggle('flex', isVerifying);
-        $('paymentVerificationText').textContent = message;
-        $('copyAliasBtn').disabled = isVerifying;
-        $('mockPayBtn').disabled = isVerifying;
-        $('payModal').setAttribute('aria-busy', String(isVerifying));
-        if (isVerifying) lucide.createIcons();
+        setPaymentOverlay(isVerifying ? 'verifying' : 'hidden', message);
+      }
+
+      function setPaymentError(message) {
+        stopTimers();
+        setPaymentOverlay('error', message);
       }
 
       function renderPagination() {
@@ -599,13 +620,11 @@
           const response = await fetch(`/api/bids/${currentBidId}/mock-payment`, { method: 'POST' });
           const data = await response.json();
           if (!response.ok) throw new Error(data.error || 'No se pudo simular el pago.');
-          // renderPaymentStatus('loader-circle', 'Verificando…');
           track('mock_payment_submitted', { amount_ars: data.amountArs });
-        } catch (error) {
+        } catch {
           button.disabled = false;
           button.textContent = 'Simular pago Sandbox';
-          setPaymentVerifying(false);
-          // renderPaymentStatus('triangle-alert', error.message, 'text-[#bd806f]');
+          setPaymentError('No pudimos iniciar la transferencia de prueba. Cerrá el modal e intentá de nuevo.');
           track('mock_payment_failed', { amount_ars: bidAmount });
         }
       }
@@ -641,13 +660,12 @@
         $('mockPayBtn').disabled = false;
         $('mockPayBtn').textContent = 'Simular pago Sandbox';
         openFlex('payModal');
-        // renderPaymentStatus('loader-circle', 'Esperando tu transferencia…');
 
         const updateCountdown = () => {
           const seconds = Math.max(0, Math.floor((data.expiresAt - Date.now()) / 1000));
           $('payTimer').textContent =
             String(Math.floor(seconds / 60)).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');
-          if (seconds === 0) cancelPayment();
+          if (seconds === 0) setPaymentError('El tiempo de pago terminó. Cerrá el modal para intentar de nuevo.');
         };
         clearInterval(countdownTimer);
         updateCountdown();
@@ -673,13 +691,13 @@
               openFlex('outbidAlert');
               lucide.createIcons();
             }
-            if (status.paymentStatus === 'UNDERPAID' || status.paymentStatus === 'OVERPAID') {
-              setPaymentVerifying(false);
-              // renderPaymentStatus(
-              //   'triangle-alert',
-              //   'El pago necesita revisión. No vuelvas a transferir.',
-              //   'text-[#bd806f]',
-              // );
+            const paymentErrorStatuses = ['UNDERPAID', 'OVERPAID', 'FAILED', 'CANCELED', 'CANCELLED', 'REJECTED', 'EXPIRED'];
+            if (paymentErrorStatuses.includes(providerStatus)) {
+              setPaymentError(
+                providerStatus === 'UNDERPAID' || providerStatus === 'OVERPAID'
+                  ? 'El monto transferido no coincide. Cerrá el modal para intentar de nuevo.'
+                  : 'El pago no pudo validarse. Cerrá el modal para intentar de nuevo.',
+              );
             }
             if (status.status === 'confirmed') {
               setPaymentVerifying(false);
@@ -696,10 +714,8 @@
               loadBoard();
             }
             if (status.status === 'expired') {
-              setPaymentVerifying(false);
               track('payment_expired', { amount_ars: bidAmount });
-              // renderPaymentStatus('clock-3', 'El tiempo de pago terminó.', 'text-[#d66b57]');
-              setTimeout(cancelPayment, 1800);
+              setPaymentError('El tiempo de pago terminó. Cerrá el modal para intentar de nuevo.');
             }
           } catch (error) {
             console.error(error);
@@ -728,14 +744,7 @@
         try {
           await navigator.clipboard.writeText($('aliasInput').value);
           track('payment_alias_copied');
-          // renderPaymentStatus('check', 'Copiado, ¡a transferir!', 'text-[#5ba88d]');
-        } catch (error) {
-          // renderPaymentStatus(
-          //   'triangle-alert',
-          //   'No pudimos copiarlo. Seleccioná el alias manualmente.',
-          //   'text-[#bd806f]',
-          // );
-        }
+        } catch {}
       }
 
       $('decreaseBid').addEventListener('click', () => {
@@ -760,6 +769,7 @@
       });
       $('inTarget').addEventListener('input', updateTargetIcon);
       $('closePay').addEventListener('click', cancelPayment);
+      $('paymentVerificationClose').addEventListener('click', cancelPayment);
       $('mockPayBtn').addEventListener('click', simulateMockPayment);
       $('copyAliasBtn').addEventListener('click', copyAlias);
       $('closeSuccess').addEventListener('click', () => {
