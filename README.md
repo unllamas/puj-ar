@@ -466,7 +466,8 @@ El modo mock devuelve alias, CVU y QR hardcodeados, confirma la puja y guarda s�
 ├── public/
 │   ├── index.html        # UI, ranking, paginación, modales y eventos
 │   ├── instant-client.js # Cliente público vanilla + suscripción del ranking
-│   └── umami-client.js   # Carga condicional del tracker y cola de eventos
+│   ├── umami-client.js   # Carga condicional del tracker y cola de eventos
+│   └── assets/            # Imágenes ASCII del hero y footer
 ├── instant.schema.ts     # Schema reducido de bids
 ├── instant.perms.ts     # Lectura pública de bids; escrituras sólo backend
 ├── instant-db.js        # Adaptadores del Admin SDK
