@@ -60,7 +60,7 @@
 
             <form id="quickBidForm" class="mx-auto mt-7 flex max-w-[866px] items-center gap-2 sm:gap-3">
               <div class="flex h-11 min-w-0 flex-1 items-center rounded-full border border-[#e0dbd7] bg-[#fffefd] px-3 shadow-[0_1px_2px_rgba(45,42,40,0.02)] transition focus-within:border-[#c9bcb7] focus-within:shadow-[0_0_0_3px_rgba(237,114,91,0.08)]">
-                <span class="mr-2 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#f5f2ef] text-[#8b8580]">
+                <span id="targetIcon" aria-hidden="true" class="mr-2 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#f5f2ef] text-[#8b8580]">
                   <i data-lucide="globe-2" class="h-4 w-4"></i>
                 </span>
                 <input
@@ -181,6 +181,8 @@
       let countdownTimer = null;
       let submitting = false;
       let bidAmountTouched = false;
+      let faviconTimer = null;
+      let faviconRequestId = 0;
 
       const $ = (id) => document.getElementById(id);
       const fmtUsd = (value) => 'US$' + Number(value).toLocaleString('en-US', { maximumFractionDigits: 0 });
@@ -200,6 +202,68 @@
       const show = (id) => $(id).classList.remove('hidden');
       const hide = (id) => $(id).classList.add('hidden');
       const openFlex = (id) => $(id).classList.replace('hidden', 'flex');
+
+      function renderGlobeIcon() {
+        const icon = document.createElement('i');
+        icon.dataset.lucide = 'globe-2';
+        icon.className = 'h-4 w-4';
+        $('targetIcon').replaceChildren(icon);
+        lucide.createIcons();
+      }
+
+      function renderXIcon() {
+        const icon = document.createElement('span');
+        icon.className = 'text-[15px] font-black leading-none text-[#2d2a28]';
+        icon.textContent = '𝕏';
+        $('targetIcon').replaceChildren(icon);
+      }
+
+      function websiteDomain(value) {
+        let candidate = value.trim();
+        if (!candidate || candidate.startsWith('@')) return null;
+        if (!/^[a-z][a-z\d+.-]*:\/\//i.test(candidate)) candidate = `https://${candidate}`;
+        try {
+          const url = new URL(candidate);
+          if (!url.hostname.includes('.')) return null;
+          return url.hostname;
+        } catch (error) {
+          return null;
+        }
+      }
+
+      function renderFavicon(domain, requestId) {
+        const image = document.createElement('img');
+        image.alt = '';
+        image.className = 'h-4 w-4 rounded object-contain';
+        image.referrerPolicy = 'no-referrer';
+        image.src = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128`;
+        image.onerror = () => {
+          if (requestId === faviconRequestId) renderGlobeIcon();
+        };
+        $('targetIcon').replaceChildren(image);
+      }
+
+      function updateTargetIcon() {
+        const value = $('inTarget').value.trim();
+        faviconRequestId += 1;
+        const requestId = faviconRequestId;
+        clearTimeout(faviconTimer);
+
+        if (!value) {
+          renderGlobeIcon();
+          return;
+        }
+        if (value.startsWith('@')) {
+          renderXIcon();
+          return;
+        }
+
+        renderGlobeIcon();
+        faviconTimer = setTimeout(() => {
+          const domain = websiteDomain(value);
+          if (domain) renderFavicon(domain, requestId);
+        }, 300);
+      }
 
       function renderBidChoice() {
         bidAmount = Math.max(minBid, bidAmount);
@@ -343,6 +407,7 @@
             return;
           }
           $('inTarget').value = '';
+          updateTargetIcon();
           openPayModal(data);
         } catch (error) {
           $('formError').textContent = 'No pudimos conectar con el servidor. Probá de nuevo.';
@@ -445,6 +510,7 @@
         event.preventDefault();
         submitBid();
       });
+      $('inTarget').addEventListener('input', updateTargetIcon);
       $('closePay').addEventListener('click', cancelPayment);
       $('copyAliasBtn').addEventListener('click', copyAlias);
       $('closeSuccess').addEventListener('click', () => {
