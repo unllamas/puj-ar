@@ -21,7 +21,7 @@ Ranking argentino de sitios y perfiles de X/Twitter. Una persona ingresa una URL
 | Base de datos | ⏳ Pendiente | Adaptador para Supabase o InstantDB todavía no elegido. |
 | Autenticación de usuarios | ⏳ Pendiente | No es necesaria para el MVP de puja rápida, pero será necesaria para administración y disputas. |
 | Visitas últimas 24 hs | 🧪 Mock temporal | El backend cuenta visitantes únicos aproximados en memoria y expone `visits24h`; falta persistir eventos/agregados en DB. |
-| Generador de datos mock | 🧪 Temporal | Botón local que reemplaza el store en memoria con 34 entradas para probar ranking y paginación; eliminar antes de producción. |
+| Generador de datos mock | 🧪 Temporal | Botón local que reemplaza el store en memoria con 30 entradas investigadas: 15 perfiles de X y 15 webs con imágenes reales; eliminar antes de producción. |
 
 ## Flujos funcionales
 
@@ -264,7 +264,7 @@ Recibe eventos de Talo. Si existe `TALO_WEBHOOK_SECRET`, valida HMAC antes de co
 
 ### `POST /api/mock/seed` — sólo mock
 
-Disponible únicamente con `TALO_MOCK=1`. Vacía las pujas temporales, genera 34 entradas confirmadas y simula 4.044 visitantes en las últimas 24 horas, con metadata, montos, timestamps y avatars para probar la UI, el footer y las 25 entradas por página. Es una herramienta temporal y debe eliminarse antes de conectar producción.
+Disponible únicamente con `TALO_MOCK=1`. Vacía las pujas temporales, genera 30 entradas confirmadas —15 perfiles públicos de X/Twitter y 15 webs— y simula 4.044 visitantes en las últimas 24 horas. Los perfiles de X guardan su avatar en `pbs.twimg.com`; las webs guardan el favicon de Google para su dominio. La metadata se mantiene en el mismo shape que usará la futura base de datos y permite probar la UI, el footer y las 25 entradas por página. Es una herramienta temporal y debe eliminarse antes de conectar producción.
 
 ## Seguridad implementada
 
@@ -325,7 +325,7 @@ YADIO_MOCK_RATE_ARS=1000
 MOCK_CONFIRM_AFTER_SECONDS=5
 ```
 
-La persistencia mock se reinicia al apagar el proceso. No hay datos iniciales hardcodeados.
+La persistencia mock se reinicia al apagar el proceso y no se siembra automáticamente al iniciar. El catálogo de 30 destinos está hardcodeado sólo para el botón temporal de pruebas y debe reemplazarse por fixtures o datos de DB antes de producción.
 
 ## Roadmap
 

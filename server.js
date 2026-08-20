@@ -141,6 +141,21 @@ function validHttpUrl(raw) {
   }
 }
 
+function websiteFaviconUrl(rawUrl) {
+  try {
+    const domain = new URL(rawUrl).hostname.replace(/^www\./, '');
+    return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128`;
+  } catch {
+    return null;
+  }
+}
+
+function normalizeXProfileImageUrl(rawUrl) {
+  const imageUrl = validHttpUrl(rawUrl || '');
+  if (!imageUrl) return null;
+  return imageUrl.replace(/_(?:normal|bigger|mini|200x200)(\.[a-z\d]+)$/i, '_400x400$1');
+}
+
 function handleFromTarget(target) {
   const value = String(target).trim();
   if (!value.startsWith('@')) return null;
@@ -164,7 +179,7 @@ function targetFallbackMetadata(normalizedTarget) {
   return {
     title: normalizedTarget.label,
     description: normalizedTarget.type === 'x' ? `Perfil de ${normalizedTarget.label}` : `Sitio web: ${normalizedTarget.label}`,
-    imageUrl: null,
+    imageUrl: normalizedTarget.type === 'website' ? websiteFaviconUrl(normalizedTarget.url) : null,
     url: normalizedTarget.url,
   };
 }
@@ -311,7 +326,7 @@ async function fetchXProfile(handle) {
     return {
       title: metadataText(user.name || `@${user.username || handle}`, 120),
       description: metadataText(user.description || `Perfil de @${user.username || handle}`, 240),
-      imageUrl: validHttpUrl(user.profile_image_url || '') || null,
+      imageUrl: normalizeXProfileImageUrl(user.profile_image_url),
       url: `https://x.com/${user.username || handle}`,
     };
   } finally {
@@ -329,7 +344,10 @@ async function resolveTargetMetadata(normalizedTarget) {
       if (xProfile) return { ...fallback, ...xProfile };
     }
     const page = await fetchPublicHtml(normalizedTarget.url);
-    return { ...fallback, ...extractPageMetadata(page.html, page.url, fallback) };
+    const metadata = { ...fallback, ...extractPageMetadata(page.html, page.url, fallback) };
+    if (normalizedTarget.type === 'website') metadata.imageUrl = websiteFaviconUrl(metadata.url) || fallback.imageUrl;
+    if (normalizedTarget.type === 'x') metadata.imageUrl = normalizeXProfileImageUrl(metadata.imageUrl);
+    return metadata;
   } catch (error) {
     console.warn(`No se pudo obtener metadata de ${normalizedTarget.url}: ${error.message}`);
     return fallback;
@@ -583,30 +601,207 @@ app.use(express.static(path.join(__dirname, 'public')));
    API
    ============================================================ */
 
-const MOCK_NAMES = [
-  'mate.dev',
-  'mateconcodigo.com',
-  'cordoba.builders',
-  'buenosaires.studio',
-  'cafecito.tools',
-  'pixelmate.ar',
-  'litoral.dev',
-  'andescoders.com',
-  'pampa.design',
-  'rioplatense.ai',
+const MOCK_X_PROFILES = [
+  {
+    handle: 'OpenAI',
+    displayName: 'OpenAI',
+    sourceUrl: 'https://x.com/OpenAI',
+    description: 'OpenAI’s mission is to ensure that artificial general intelligence benefits all of humanity. We’re hiring.',
+    imageUrl: 'https://pbs.twimg.com/profile_images/1885410181409820672/ztsaR0JW_400x400.jpg',
+  },
+  {
+    handle: 'github',
+    displayName: 'GitHub',
+    sourceUrl: 'https://x.com/github',
+    description: 'The AI-powered developer platform to build, scale, and deliver secure software.',
+    imageUrl: 'https://pbs.twimg.com/profile_images/2051404708766507008/ATxxTJXO_400x400.jpg',
+  },
+  {
+    handle: 'vercel',
+    displayName: 'Vercel',
+    sourceUrl: 'https://x.com/vercel',
+    description: 'Agentic Infrastructure for apps and agents.',
+    imageUrl: 'https://pbs.twimg.com/profile_images/1767351110228918272/3Pndc5OT_400x400.png',
+  },
+  {
+    handle: 'NASA',
+    displayName: 'NASA',
+    sourceUrl: 'https://x.com/NASA',
+    description: 'Making the seemingly impossible, possible. ✨',
+    imageUrl: 'https://pbs.twimg.com/profile_images/1321163587679784960/0ZxKlEKB_400x400.jpg',
+  },
+  {
+    handle: 'Android',
+    displayName: 'Android',
+    sourceUrl: 'https://x.com/Android',
+    description: 'Android is for everyone',
+    imageUrl: 'https://pbs.twimg.com/profile_images/2056417083861422080/r0ST1nl8_400x400.jpg',
+  },
+  {
+    handle: 'googlechrome',
+    displayName: 'Chrome',
+    sourceUrl: 'https://x.com/googlechrome',
+    description: 'The official X account for the Google Chrome browser.',
+    imageUrl: 'https://pbs.twimg.com/profile_images/1605280848089169920/IuDGmUk__400x400.png',
+  },
+  {
+    handle: 'Microsoft',
+    displayName: 'Microsoft',
+    sourceUrl: 'https://x.com/Microsoft',
+    description: 'We’re on a mission to empower every person and every organization on the planet to achieve more.',
+    imageUrl: 'https://pbs.twimg.com/profile_images/1917930887674531840/MRgAH1cv_400x400.jpg',
+  },
+  {
+    handle: 'satyanadella',
+    displayName: 'Satya Nadella',
+    sourceUrl: 'https://x.com/satyanadella',
+    description: 'Chairman and CEO at Microsoft',
+    imageUrl: 'https://pbs.twimg.com/profile_images/1221837516816306177/_Ld4un5A_400x400.jpg',
+  },
+  {
+    handle: 'sama',
+    displayName: 'Sam Altman',
+    sourceUrl: 'https://x.com/sama',
+    description: 'AI is cool i guess',
+    imageUrl: 'https://pbs.twimg.com/profile_images/2046764873200394240/r7BxVezs_400x400.jpg',
+  },
+  {
+    handle: 'MKBHD',
+    displayName: 'Marques Brownlee',
+    sourceUrl: 'https://x.com/MKBHD',
+    description: 'Web Video Producer | ⋈ | Pro Ultimate Frisbee Player | Host of @WVFRM @TheStudio',
+    imageUrl: 'https://pbs.twimg.com/profile_images/1990855181785759745/CP3H7WsL_400x400.jpg',
+  },
+  {
+    handle: 'MrBeast',
+    displayName: 'MrBeast',
+    sourceUrl: 'https://x.com/MrBeast',
+    description: 'I want to make the world a better place',
+    imageUrl: 'https://pbs.twimg.com/profile_images/2008838029776158720/oDvxIJ1X_400x400.jpg',
+  },
+  {
+    handle: 'BillGates',
+    displayName: 'Bill Gates',
+    sourceUrl: 'https://x.com/BillGates',
+    description: 'Sharing things I’m learning through my foundation work and other interests.',
+    imageUrl: 'https://pbs.twimg.com/profile_images/1879013694367252480/Gxa-Pspq_400x400.jpg',
+  },
+  {
+    handle: 'naval',
+    displayName: 'Naval',
+    sourceUrl: 'https://x.com/naval',
+    description: 'Incompressible',
+    imageUrl: 'https://pbs.twimg.com/profile_images/1256841238298292232/ycqwaMI2_400x400.jpg',
+  },
+  {
+    handle: 'paulg',
+    displayName: 'Paul Graham',
+    sourceUrl: 'https://x.com/paulg',
+    description: 'Essays on startups, programming, and other things.',
+    imageUrl: 'https://pbs.twimg.com/profile_images/1824002576/pg-railsconf_400x400.jpg',
+  },
+  {
+    handle: 'elonmusk',
+    displayName: 'Elon Musk',
+    sourceUrl: 'https://x.com/elonmusk',
+    description: 'Building the future of AI and space technology.',
+    imageUrl: 'https://pbs.twimg.com/profile_images/2053244804520427520/m8mdWZCG_400x400.jpg',
+  },
+];
+
+const MOCK_WEBSITES = [
+  {
+    displayName: 'GitHub',
+    sourceUrl: 'https://github.com',
+    description: 'The complete developer platform to build, scale, and deliver secure software.',
+  },
+  {
+    displayName: 'Vercel',
+    sourceUrl: 'https://vercel.com',
+    description: 'The frontend cloud for developers to build, scale, and secure a faster web.',
+  },
+  {
+    displayName: 'OpenAI',
+    sourceUrl: 'https://openai.com',
+    description: 'An AI research and deployment company building safe and beneficial AI.',
+  },
+  {
+    displayName: 'Tailwind CSS',
+    sourceUrl: 'https://tailwindcss.com',
+    description: 'A utility-first CSS framework for rapidly building custom user interfaces.',
+  },
+  {
+    displayName: 'Lucide',
+    sourceUrl: 'https://lucide.dev',
+    description: 'Beautiful and consistent open-source icons made by the community.',
+  },
+  {
+    displayName: 'Supabase',
+    sourceUrl: 'https://supabase.com',
+    description: 'The open source Firebase alternative built around Postgres.',
+  },
+  {
+    displayName: 'Astro',
+    sourceUrl: 'https://astro.build',
+    description: 'The web framework for content-driven websites.',
+  },
+  {
+    displayName: 'MDN Web Docs',
+    sourceUrl: 'https://developer.mozilla.org',
+    description: 'Resources for developers, by developers.',
+  },
+  {
+    displayName: 'npm',
+    sourceUrl: 'https://www.npmjs.com',
+    description: 'The package manager for JavaScript and the world’s largest software registry.',
+  },
+  {
+    displayName: 'Stripe',
+    sourceUrl: 'https://stripe.com',
+    description: 'Financial infrastructure for the internet.',
+  },
+  {
+    displayName: 'Figma',
+    sourceUrl: 'https://www.figma.com',
+    description: 'The collaborative interface design tool.',
+  },
+  {
+    displayName: 'Notion',
+    sourceUrl: 'https://www.notion.so',
+    description: 'One workspace for notes, docs, projects, and knowledge.',
+  },
+  {
+    displayName: 'Linear',
+    sourceUrl: 'https://linear.app',
+    description: 'The purpose-built tool for planning and building products.',
+  },
+  {
+    displayName: 'Wikipedia',
+    sourceUrl: 'https://www.wikipedia.org',
+    description: 'The free encyclopedia that anyone can edit.',
+  },
+  {
+    displayName: 'Argentina.gob.ar',
+    sourceUrl: 'https://www.argentina.gob.ar',
+    description: 'El sitio oficial del Estado argentino.',
+  },
+];
+
+const MOCK_TARGETS = [
+  ...MOCK_X_PROFILES.map((profile) => ({ ...profile, identityType: 'x' })),
+  ...MOCK_WEBSITES.map((website) => ({ ...website, identityType: 'website' })),
 ];
 
 function buildMockBid(index, usdArsRate, now) {
   const id = crypto.randomUUID();
-  const identityType = index % 4 === 0 ? 'x' : 'website';
-  const slug = MOCK_NAMES[index % MOCK_NAMES.length].replace(/\.com|\.ar/g, '').replace(/\W+/g, '_');
-  const sourceUrl = identityType === 'x' ? `https://x.com/${slug}` : `https://${MOCK_NAMES[index % MOCK_NAMES.length]}`;
-  const handle = identityType === 'x' ? slug : null;
-  const displayName = identityType === 'x' ? `@${slug}` : MOCK_NAMES[index % MOCK_NAMES.length];
-  const description = identityType === 'x'
-    ? `Perfil mock de ${displayName} para probar el ranking.`
-    : `Sitio mock de ${displayName} generado para probar la interfaz.`;
-  const amountUsd = Math.max(1, 34 - index);
+  const target = MOCK_TARGETS[index % MOCK_TARGETS.length];
+  const identityType = target.identityType;
+  const sourceUrl = target.sourceUrl;
+  const handle = target.handle || null;
+  const displayName = target.displayName;
+  const description = target.description;
+  const imageUrl = identityType === 'website' ? websiteFaviconUrl(sourceUrl) : target.imageUrl;
+  const amountUsd = Math.max(1, MOCK_TARGETS.length - index);
   const confirmedAt = now - (index + 1) * 7 * 60 * 1000;
   const createdAt = confirmedAt - 2_000;
 
@@ -615,7 +810,7 @@ function buildMockBid(index, usdArsRate, now) {
     identityType,
     sourceUrl,
     displayName,
-    imageUrl: `https://api.dicebear.com/9.x/shapes/png?seed=primerea-mock-${index}`,
+    imageUrl,
     description,
     amountUsd,
     amountUsdCents: amountUsd * 100,
@@ -644,7 +839,7 @@ function buildMockBid(index, usdArsRate, now) {
 app.post('/api/mock/seed', rateLimit(3, 60_000), async (req, res) => {
   if (!MOCK) return res.status(404).json({ error: 'El generador mock sólo está disponible en TALO_MOCK=1.' });
   const requestedCount = Number.parseInt(req.body?.count, 10);
-  const count = Number.isInteger(requestedCount) ? Math.min(Math.max(requestedCount, 1), 100) : 34;
+  const count = Number.isInteger(requestedCount) ? Math.min(Math.max(requestedCount, 1), 100) : MOCK_TARGETS.length;
   const usdArsRate = await getUsdArsRate();
   const now = Date.now();
 

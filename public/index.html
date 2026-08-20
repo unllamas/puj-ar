@@ -467,7 +467,7 @@
           const response = await fetch('/api/mock/seed', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ count: 34 }),
+            body: JSON.stringify({ count: 30 }),
           });
           const data = await response.json();
           if (!response.ok) throw new Error(data.error || 'No se pudieron generar los datos mock.');
