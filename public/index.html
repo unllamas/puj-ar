@@ -172,9 +172,24 @@
 
         <div class="overflow-hidden p-px bg-neutral-900 rounded-2xl">
           <div
-            class="mx-auto flex w-full items-center justify-center rounded-2xl border border-white/10 bg-white p-4 py-8"
+            id="qrStage"
+            class="relative mx-auto flex w-full items-center justify-center rounded-2xl border border-white/10 bg-white p-4 py-8"
           >
-            <div id="qrBox" class="flex items-center justify-center min-h-[240px] w-fit mx-auto bg-white"></div>
+            <div
+              id="qrBox"
+              class="flex items-center justify-center min-h-[240px] w-fit mx-auto bg-white transition-[filter] duration-300"
+            ></div>
+            <div
+              id="paymentVerificationOverlay"
+              class="pointer-events-none absolute inset-0 hidden items-center justify-center bg-white/65 backdrop-blur-sm"
+              role="status"
+              aria-live="polite"
+            >
+              <div class="flex flex-col items-center gap-2 text-center text-black">
+                <i data-lucide="loader-circle" class="size-7 animate-spin"></i>
+                <span id="paymentVerificationText" class="text-xs font-semibold">Verificando pago…</span>
+              </div>
+            </div>
           </div>
           <div class="flex items-center justify-between py-2 px-4 text-left">
             <p class="text-xs text-neutral-500">Vence en</p>
@@ -182,19 +197,17 @@
           </div>
         </div>
 
-        <div
-          class="overflow-hidden flex flex-col gap-2 p-2 px-4 border border-neutral-900 bg-black rounded-2xl text-left"
-        >
+        <div class="overflow-hidden flex flex-col gap-0 p-4 border border-neutral-900 bg-black rounded-2xl text-left">
           <div class="flex items-center justify-between w-full">
             <p class="text-xs uppercase tracking-wide text-white/40">Alias</p>
 
-            <p id="payStatus" class="flex items-center justify-center gap-2 text-sm text-white/50"></p>
+            <!-- <p id="payStatus" class="flex items-center justify-center gap-2 text-sm text-white/50"></p> -->
           </div>
-          <div class="flex gap-2">
+          <div id="aliasPaymentContent" class="flex gap-2 transition-[filter] duration-300">
             <input
               id="aliasInput"
               readonly
-              class="min-w-0 flex-1 rounded-none border-none bg-transparent px-4 py-2 text-sm font-mono text-white outline-none"
+              class="min-w-0 flex-1 rounded-none border-none bg-transparent py-2 text-sm font-mono text-white outline-none"
             />
             <button id="copyAliasBtn" type="button" aria-label="Copiar alias" class="btn btn-icon btn-secondary">
               <i data-lucide="copy" class="size-4"></i>
@@ -210,7 +223,9 @@
           </div>
         </div>
 
-        <button id="mockPayBtn" type="button" class="btn btn-md btn-secondary w-full">Simular pago Sandbox</button>
+        <button id="mockPayBtn" type="button" class="hidden btn btn-md btn-secondary w-full">
+          Simular pago Sandbox
+        </button>
       </div>
     </div>
 
@@ -366,10 +381,22 @@
         loadBoard(currentPage);
       }
 
-      function renderPaymentStatus(icon, message, className = 'text-white/50') {
-        $('payStatus').className = `flex items-center justify-center gap-2 text-sm ${className}`;
-        $('payStatus').innerHTML = `<i data-lucide="${icon}" class="h-4 w-4"></i>${message}`;
-        lucide.createIcons();
+      // function renderPaymentStatus(icon, message, className = 'text-white/50') {
+      //   $('payStatus').className = `flex items-center justify-center gap-2 text-sm ${className}`;
+      //   $('payStatus').innerHTML = `<i data-lucide="${icon}" class="h-4 w-4"></i>${message}`;
+      //   lucide.createIcons();
+      // }
+
+      function setPaymentVerifying(isVerifying, message = 'Verificando pago…') {
+        $('qrBox').classList.toggle('blur-sm', isVerifying);
+        $('aliasPaymentContent').classList.toggle('blur-sm', isVerifying);
+        $('paymentVerificationOverlay').classList.toggle('hidden', !isVerifying);
+        $('paymentVerificationOverlay').classList.toggle('flex', isVerifying);
+        $('paymentVerificationText').textContent = message;
+        $('copyAliasBtn').disabled = isVerifying;
+        $('mockPayBtn').disabled = isVerifying;
+        $('payModal').setAttribute('aria-busy', String(isVerifying));
+        if (isVerifying) lucide.createIcons();
       }
 
       function renderPagination() {
@@ -566,17 +593,19 @@
         const button = $('mockPayBtn');
         button.disabled = true;
         button.textContent = 'Simulando transferencia…';
+        setPaymentVerifying(true);
         track('mock_payment_started', { amount_ars: bidAmount });
         try {
           const response = await fetch(`/api/bids/${currentBidId}/mock-payment`, { method: 'POST' });
           const data = await response.json();
           if (!response.ok) throw new Error(data.error || 'No se pudo simular el pago.');
-          renderPaymentStatus('loader-circle', 'Verificando…');
+          // renderPaymentStatus('loader-circle', 'Verificando…');
           track('mock_payment_submitted', { amount_ars: data.amountArs });
         } catch (error) {
           button.disabled = false;
           button.textContent = 'Simular pago Sandbox';
-          renderPaymentStatus('triangle-alert', error.message, 'text-[#bd806f]');
+          setPaymentVerifying(false);
+          // renderPaymentStatus('triangle-alert', error.message, 'text-[#bd806f]');
           track('mock_payment_failed', { amount_ars: bidAmount });
         }
       }
@@ -596,16 +625,19 @@
         currentBidId = data.bidId;
         $('aliasInput').value = data.alias || 'No disponible';
         $('payAmount').textContent = fmtArs(data.amountArs);
-        $('qrBox').className = 'flex items-center justify-center min-h-[240px] w-fit mx-auto bg-white';
+        $('qrBox').className =
+          'flex items-center justify-center min-h-[240px] w-fit mx-auto bg-white transition-[filter] duration-300';
         $('qrBox').replaceChildren();
         if (data.qrData && window.QRCode) {
           new QRCode($('qrBox'), { text: data.qrData, width: 180, height: 180 });
         } else {
           $('qrBox').textContent = 'QR no disponible';
-          $('qrBox').className = 'flex items-center justify-center min-h-[240px] w-fit mx-auto bg-white';
+          $('qrBox').className =
+            'flex items-center justify-center min-h-[240px] w-fit mx-auto bg-white transition-[filter] duration-300';
         }
         $('outbidAlert').dataset.tracked = '';
         hide('outbidAlert');
+        setPaymentVerifying(false);
         $('mockPayBtn').disabled = false;
         $('mockPayBtn').textContent = 'Simular pago Sandbox';
         openFlex('payModal');
@@ -629,6 +661,10 @@
             const response = await fetch(`/api/bids/${currentBidId}/status`);
             const status = await response.json();
             if (!response.ok) return;
+            const providerStatus = String(status.paymentStatus || '').toUpperCase();
+            if (['PROCESSING', 'IN_REVIEW', 'VERIFYING'].includes(providerStatus)) {
+              setPaymentVerifying(true);
+            }
             if (status.outbid && !$('outbidAlert').dataset.tracked) {
               $('outbidAlert').dataset.tracked = 'true';
               track('bid_outbid', { amount_ars: bidAmount });
@@ -638,13 +674,15 @@
               lucide.createIcons();
             }
             if (status.paymentStatus === 'UNDERPAID' || status.paymentStatus === 'OVERPAID') {
-              renderPaymentStatus(
-                'triangle-alert',
-                'El pago necesita revisión. No vuelvas a transferir.',
-                'text-[#bd806f]',
-              );
+              setPaymentVerifying(false);
+              // renderPaymentStatus(
+              //   'triangle-alert',
+              //   'El pago necesita revisión. No vuelvas a transferir.',
+              //   'text-[#bd806f]',
+              // );
             }
             if (status.status === 'confirmed') {
+              setPaymentVerifying(false);
               track('bid_confirmed', {
                 amount_ars: bidAmount,
                 position: status.projectedPosition,
@@ -658,8 +696,9 @@
               loadBoard();
             }
             if (status.status === 'expired') {
+              setPaymentVerifying(false);
               track('payment_expired', { amount_ars: bidAmount });
-              renderPaymentStatus('clock-3', 'El tiempo de pago terminó.', 'text-[#d66b57]');
+              // renderPaymentStatus('clock-3', 'El tiempo de pago terminó.', 'text-[#d66b57]');
               setTimeout(cancelPayment, 1800);
             }
           } catch (error) {
@@ -680,6 +719,7 @@
       function cancelPayment() {
         stopTimers();
         currentBidId = null;
+        setPaymentVerifying(false);
         hide('payModal');
         loadBoard();
       }
@@ -688,13 +728,13 @@
         try {
           await navigator.clipboard.writeText($('aliasInput').value);
           track('payment_alias_copied');
-          renderPaymentStatus('check', 'Copiado, ¡a transferir!', 'text-[#5ba88d]');
+          // renderPaymentStatus('check', 'Copiado, ¡a transferir!', 'text-[#5ba88d]');
         } catch (error) {
-          renderPaymentStatus(
-            'triangle-alert',
-            'No pudimos copiarlo. Seleccioná el alias manualmente.',
-            'text-[#bd806f]',
-          );
+          // renderPaymentStatus(
+          //   'triangle-alert',
+          //   'No pudimos copiarlo. Seleccioná el alias manualmente.',
+          //   'text-[#bd806f]',
+          // );
         }
       }
 
