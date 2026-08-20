@@ -180,6 +180,7 @@
       let pollTimer = null;
       let countdownTimer = null;
       let submitting = false;
+      let bidAmountTouched = false;
 
       const $ = (id) => document.getElementById(id);
       const fmtUsd = (value) => 'US$' + Number(value).toLocaleString('en-US', { maximumFractionDigits: 0 });
@@ -198,6 +199,7 @@
       }
 
       function setBidAmount(delta) {
+        bidAmountTouched = true;
         bidAmount = Math.max(minBid, bidAmount + delta * bidStep);
         renderBidChoice();
         loadBoard(currentPage);
@@ -226,6 +228,11 @@
           minBid = Number(data.minBidUsd) || 1;
           usdArsRate = Number(data.usdArsRate) || usdArsRate;
           minimumTopBidUsd = Number(data.minimumTopBidUsd) || minBid;
+          const defaultBidAmount = minimumTopBidUsd;
+          if (!bidAmountTouched && bidAmount !== defaultBidAmount) {
+            bidAmount = defaultBidAmount;
+            return loadBoard(currentPage);
+          }
           $('visitCount').textContent = Number(data.visits24h || 0).toLocaleString('es-AR');
           entries = data.entries || [];
           currentPage = data.page || 1;
@@ -380,6 +387,7 @@
               stopTimers();
               hide('payModal');
               $('finalPos').textContent = '#' + status.projectedPosition;
+              bidAmountTouched = false;
               openFlex('successModal');
               lucide.createIcons();
               loadBoard();

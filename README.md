@@ -68,6 +68,7 @@ Ranking argentino de sitios y perfiles de X/Twitter. Una persona ingresa una URL
 - Una persona puede pagar más de ese mínimo y establecer un nuevo mínimo a partir de su monto real.
 - El ranking se ordena por `amountUsd` descendente y, en empate, gana la confirmación anterior.
 - Los pagos pendientes no reservan una posición hasta confirmarse.
+- Al cargar o actualizar la página, el selector se sincroniza con el mínimo vigente para reclamar el #1 y muestra `#1`. Después de usar `+` o `−`, se respeta la elección manual del usuario.
 
 ## Normalización del destino
 
