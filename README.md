@@ -1,4 +1,4 @@
-# Primereá.ar
+# puj.ar
 
 Ranking argentino de sitios y perfiles de X/Twitter. Una persona ingresa una URL o un `@handle`, elige cuánto quiere ofertar en pesos argentinos y, al confirmar, recibe los datos de transferencia de Talo Pay.
 
@@ -411,7 +411,7 @@ TALO_ENVIRONMENT=sandbox
 TALO_USER_ID=<user_id_de_sandbox>
 TALO_CLIENT_ID=<client_id_de_sandbox>
 TALO_CLIENT_SECRET=<client_secret_de_sandbox>
-PUBLIC_URL=https://<dominio-publico>/
+PUBLIC_URL=https://puj.ar/
 ```
 
 Con el servidor levantado, crear una orden:

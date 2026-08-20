@@ -1,7 +1,7 @@
 {
-  "name": "outbid-argentina",
+  "name": "puj-ar",
   "version": "1.0.0",
-  "description": "El ranking de los que más pagan. Pagá por transferencia y quedate con el puesto.",
+  "description": "puj.ar: el ranking de los que más pagan. Pagá por transferencia y quedate con el puesto.",
   "packageManager": "pnpm@11.20.0",
   "main": "server.js",
   "scripts": {

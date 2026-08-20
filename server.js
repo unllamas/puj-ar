@@ -255,7 +255,7 @@ async function fetchPublicHtml(startUrl) {
     const timeout = setTimeout(() => controller.abort(), METADATA_TIMEOUT_MS);
     try {
       const response = await fetch(currentUrl, {
-        headers: { accept: 'text/html,application/xhtml+xml', 'user-agent': 'PrimereaBot/1.0 (+metadata)' },
+        headers: { accept: 'text/html,application/xhtml+xml', 'user-agent': 'PujArBot/1.0 (+metadata)' },
         redirect: 'manual',
         signal: controller.signal,
       });
@@ -805,7 +805,7 @@ app.get('/api/bids/:id/status', rateLimit(60, 60_000), async (req, res) => {
 
 if (require.main === module) {
   app.listen(PORT, () => {
-    console.log(`🧉 Primereá.ar corriendo en http://localhost:${PORT}`);
+    console.log(`🧉 puj.ar corriendo en http://localhost:${PORT}`);
   });
 }
 
