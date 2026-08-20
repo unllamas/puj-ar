@@ -9,25 +9,19 @@
     <script src="https://cdn.jsdelivr.net/gh/davidshimjs/qrcodejs/qrcode.min.js"></script>
     <script src="/umami-client.js"></script>
     <script type="module" src="/instant-client.js"></script>
+
+    <!-- Styles -->
+    <link rel="stylesheet" href="/style.css" />
   </head>
-  <body class="min-h-screen bg-black font-sans text-white antialiased selection:bg-white selection:text-black">
+  <body class="relative min-h-screen bg-black font-sans text-white antialiased selection:bg-white selection:text-black">
     <div
       class="min-h-screen overflow-hidden bg-[radial-gradient(circle_at_50%_-20%,#262626_0%,#080808_48%,#050505_100%)]"
     >
       <header class="absolute inset-x-0 top-0 z-20 mx-auto max-w-2xl px-2">
-        <nav class="flex items-center justify-between h-20 border-b border-white/10">
-          <a href="/" class="flex items-center gap-2 text-[18px] font-semibold tracking-[-0.8px] text-white">
-            <span
-              class="flex h-7 w-7 items-center justify-center rounded-full border border-white/20 bg-white/[0.06] text-xs"
-              >✳</span
-            >
-            <span>primereá<span class="text-white/40">.ar</span></span>
+        <nav class="flex items-center justify-center h-20">
+          <a href="/" class="flex items-center gap-2 text-2xl font-bold text-white">
+            <span>puj<span class="text-neutral-500">.ar</span></span>
           </a>
-          <div class="hidden items-center gap-6 text-[11px] uppercase tracking-[0.18em] text-white/45 sm:flex">
-            <a href="#ranking" class="transition hover:text-white">Ranking</a>
-            <a href="#como-funciona" class="transition hover:text-white">Cómo funciona</a>
-            <span class="text-white/20">AR / 01</span>
-          </div>
         </nav>
         <div
           id="visitorPill"
@@ -40,76 +34,65 @@
         </div>
       </header>
 
-      <main>
-        <section
-          class="relative isolate flex min-h-screen items-center justify-center overflow-hidden px-5 py-28 sm:px-8 sm:py-32"
-        >
+      <main class="">
+        <section class="overflow-hidden relative isolate flex items-center justify-center min-h-screen px-5 pt-24">
           <img
             src="/assets/hero-buenos-aires-ascii.png"
             alt="Buenos Aires en arte ASCII"
-            class="absolute inset-0 -z-20 h-full w-full object-cover object-center opacity-[0.55] grayscale"
+            class="absolute -top-20 inset-0 -z-20 h-full w-full object-cover object-center opacity-[0.55] grayscale"
           />
           <div class="absolute inset-0 -z-10 bg-gradient-to-b from-[#080808]/55 via-[#080808]/60 to-[#080808]"></div>
-          <div class="absolute inset-0 -z-10 bg-[radial-gradient(circle_at_center,transparent_0%,#080808_88%)]"></div>
+          <div class="absolute inset-0 -z-10 bg-[radial-gradient(circle_at_center,transparent_0%,#080808_64%)]"></div>
 
-          <div class="relative z-10 mx-auto flex w-full max-w-2xl flex-col items-center text-center">
-            <div class="mb-7 flex items-center gap-3 text-[10px] font-medium uppercase tracking-[0.24em] text-white/55">
-              <span class="h-1.5 w-1.5 rounded-full bg-[#a3e635] shadow-[0_0_12px_#a3e635]"></span>
+          <div class="relative z-10 flex flex-col items-center gap-8 w-full max-w-2xl mx-auto px-2 text-center">
+            <div class="flex items-center gap-2 text-xs font-medium uppercase tracking-[0.24em] text-white">
+              <span class="size-2 rounded-full bg-[#003de6] shadow-[0_0_12px_#003de6]"></span>
               Ranking público · Argentina
             </div>
-            <h1
-              class="max-w-2xl text-[52px] font-semibold leading-[0.94] tracking-[-0.065em] text-white sm:text-[76px] lg:text-[88px]"
-            >
-              El puesto <span class="text-white/35">#1</span><br />
-              no se pide.<br />
-              <span class="text-white/45">Se paga.</span>
+            <h1 class="text-7xl md:text-8xl font-semibold leading-[0.94] tracking-[-0.065em] text-white">
+              El puesto <span class="text-neutral-500">#1</span>
+              no se pide.
+              <span class="text-neutral-500">Se paga.</span>
             </h1>
-            <p id="como-funciona" class="mt-8 max-w-2xl text-[15px] leading-7 text-white/60 sm:text-[16px]">
+
+            <!-- <p id="como-funciona" class="max-w-md text-[15px] leading-7 text-white/60 sm:text-[16px]">
               Poné tu sitio o tu perfil de X en el mapa. Tu oferta define dónde aparecés y cuánto cuesta destronar al
               que está arriba.
-            </p>
+            </p> -->
 
-            <div class="mt-10 w-full max-w-2xl border-y border-white/15 py-5">
-              <div class="flex items-center justify-between gap-4">
+            <div class="flex flex-col gap-4 w-full max-w-2xl">
+              <!-- <div class="flex items-center justify-between gap-4">
                 <p class="text-[10px] font-medium uppercase tracking-[0.2em] text-white/40">Tu posición proyectada</p>
                 <p class="text-xs text-white/35">USD · ARS por Yadio</p>
-              </div>
+              </div> -->
               <h2
-                class="mt-3 flex flex-wrap items-center justify-center gap-2 text-3xl font-semibold tracking-[-0.05em] text-white sm:text-4xl"
+                class="flex flex-wrap items-center justify-center gap-2 text-3xl sm:text-4xl font-semibold tracking-[-0.05em] text-white"
               >
                 <span>Reclamá el #<span id="claimPosition">1</span> por</span>
-                <button
-                  id="decreaseBid"
-                  type="button"
-                  aria-label="Bajar monto"
-                  class="inline-flex h-7 w-7 items-center justify-center rounded-full border border-white/15 text-white/65 transition hover:border-white/40 hover:text-white disabled:cursor-not-allowed disabled:opacity-30"
-                >
-                  <i data-lucide="minus" class="h-3.5 w-3.5"></i>
-                </button>
-                <span id="bidAmount" class="text-white">US$1</span>
-                <button
-                  id="increaseBid"
-                  type="button"
-                  aria-label="Subir monto"
-                  class="inline-flex h-7 w-7 items-center justify-center rounded-full border border-white/15 text-white/65 transition hover:border-white/40 hover:text-white"
-                >
-                  <i data-lucide="plus" class="h-3.5 w-3.5"></i>
-                </button>
+                <div class="flex items-center gap-2">
+                  <button id="decreaseBid" type="button" aria-label="Bajar monto" class="btn btn-icon btn-secondary">
+                    <i data-lucide="minus" class="size-4"></i>
+                  </button>
+                  <span id="bidAmount" class="text-white">US$1</span>
+                  <button id="increaseBid" type="button" aria-label="Subir monto" class="btn btn-icon btn-secondary">
+                    <i data-lucide="plus" class="size-4"></i>
+                  </button>
+                </div>
               </h2>
-              <p id="bidHint" class="mx-auto mt-3 max-w-lg text-xs leading-5 text-white/40">
+              <p id="bidHint" class="mx-auto max-w-lg text-sm leading-5 text-neutral-500">
                 Tu monto decide el ranking. Ofertas enteras en dólares, mínimo US$1.
               </p>
             </div>
 
-            <form id="quickBidForm" class="mt-7 flex w-full max-w-2xl items-center gap-2">
+            <form id="quickBidForm" class="relative flex flex-col w-full max-w-2xl items-center gap-2">
               <div
-                class="flex h-12 min-w-0 flex-1 items-center rounded-lg border border-white/15 bg-white/[0.055] px-3 transition focus-within:border-white/45 focus-within:bg-white/[0.08]"
+                class="flex min-h-16 w-full flex-1 items-center rounded-2xl border border-neutral-900 bg-black px-3 transition focus-within:border-neutral-700"
               >
                 <span
                   id="targetIcon"
                   aria-hidden="true"
-                  class="mr-3 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/[0.06] text-white/45"
-                  ><i data-lucide="globe-2" class="h-3.5 w-3.5"></i
+                  class="mr-3 flex size-10 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.06] text-white/45"
+                  ><i data-lucide="globe-2" class="size-4"></i
                 ></span>
                 <input
                   id="inTarget"
@@ -117,16 +100,14 @@
                   autocomplete="url"
                   placeholder="Tu URL o @handle"
                   aria-label="Tu URL o @handle"
-                  class="min-w-0 flex-1 bg-transparent text-sm text-white outline-none placeholder:text-white/35"
+                  class="min-w-0 h-full flex-1 bg-transparent pr-16 text-sm text-white outline-none placeholder:text-neutral-500"
                 />
               </div>
-              <button
-                id="btnSubmit"
-                type="submit"
-                class="h-12 shrink-0 rounded-lg bg-white px-5 text-sm font-semibold text-black transition hover:bg-white/85 focus:outline-none focus:ring-4 focus:ring-white/15 disabled:cursor-wait disabled:opacity-60"
+              <div
+                class="md:absolute z-10 top-0 right-0 flex items-center justify-center w-full md:w-auto h-full md:px-2"
               >
-                Primerear
-              </button>
+                <button id="btnSubmit" type="submit" class="btn btn-md btn-primary w-full md:w-auto">Pujar</button>
+              </div>
             </form>
             <p id="formError" class="mt-3 hidden w-full max-w-2xl text-sm text-red-300"></p>
             <p class="mt-4 max-w-xl text-xs text-white/35">
@@ -135,33 +116,17 @@
           </div>
         </section>
 
-        <section id="ranking" class="mx-auto hidden max-w-2xl border-t border-white/10 px-2">
-          <div class="mb-6 flex items-end justify-between gap-4">
-            <div>
-              <p class="text-[10px] font-medium uppercase tracking-[0.22em] text-white/40">01 / Ranking</p>
-              <h2 class="mt-2 text-3xl font-semibold tracking-[-0.05em] text-white">Los que están arriba</h2>
-            </div>
-            <p class="text-right text-xs text-white/40">
-              #1 <span id="topAmount" class="font-semibold text-white">US$0</span>
-            </p>
-          </div>
-          <div id="board" class="overflow-hidden rounded-2xl border border-white/10 bg-neutral-900"></div>
+        <section id="ranking" class="hidden max-w-2xl mx-auto px-2">
+          <div
+            id="board"
+            class="overflow-hidden flex flex-col gap-px bg-white/10 rounded-2xl border border-white/10 bg-neutral-900"
+          ></div>
           <div id="paginationFooter" class="mt-5 flex items-center justify-center gap-5 text-xs text-white/40">
-            <button
-              id="previousPage"
-              type="button"
-              aria-label="Página anterior"
-              class="rounded-full p-1 transition hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-25"
-            >
+            <button id="previousPage" type="button" aria-label="Página anterior" class="btn btn-icon btn-secondary">
               <i data-lucide="chevron-left" class="h-4 w-4"></i>
             </button>
-            <span id="pageSummary">Mostrando 0–0 de 0</span>
-            <button
-              id="nextPage"
-              type="button"
-              aria-label="Página siguiente"
-              class="rounded-full p-1 transition hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-25"
-            >
+            <span id="pageSummary">Mostrando 0-0 de 0</span>
+            <button id="nextPage" type="button" aria-label="Página siguiente" class="btn btn-icon btn-secondary">
               <i data-lucide="chevron-right" class="h-4 w-4"></i>
             </button>
           </div>
@@ -338,7 +303,7 @@
       function renderGlobeIcon() {
         const icon = document.createElement('i');
         icon.dataset.lucide = 'globe-2';
-        icon.className = 'h-3.5 w-3.5';
+        icon.className = 'size-4';
         $('targetIcon').replaceChildren(icon);
         lucide.createIcons();
       }
@@ -366,7 +331,7 @@
       function renderFavicon(domain, requestId) {
         const image = document.createElement('img');
         image.alt = '';
-        image.className = 'h-4 w-4 rounded object-contain';
+        image.className = 'size-6 rounded object-contain';
         image.referrerPolicy = 'no-referrer';
         image.src = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128`;
         image.onerror = () => {
@@ -406,7 +371,7 @@
           ? `≈ ${fmtArs(bidAmount * usdArsRate)} ARS según Yadio.`
           : 'Consultando cotización USD/ARS…';
         $('bidHint').innerHTML =
-          `Tu monto decide el ranking. Si pagás menos que el #1, igual entrás en el puesto que alcance tu oferta.<br />Para quedar #1 necesitás al menos ${fmtUsd(minimumTopBidUsd)} · ${arsPreview}`;
+          `Tu monto decide el ranking. Si pagás menos que el #1, igual entrás en el puesto que alcance tu oferta. Para quedar #1 necesitás al menos ${fmtUsd(minimumTopBidUsd)}`;
       }
 
       function setBidAmount(delta) {
@@ -458,7 +423,7 @@
           totalEntries = data.total || 0;
           totalPages = data.totalPages || 1;
           projectedRank = data.projectedPosition || 1;
-          $('topAmount').textContent = fmtUsd(data.topAmountUsd || 0);
+          // $('topAmount').textContent = fmtUsd(data.topAmountUsd || 0);
           renderBidChoice();
 
           const board = $('board');
@@ -501,14 +466,14 @@
                 // value: 'text-white/65',
               },
             }[entry.position];
-            card.className = `flex items-center gap-4 p-4 transition ${podiumStyles?.row || 'hover:bg-white/[0.04]'}`;
+            card.className = `flex items-center gap-4 p-4 bg-black transition ${podiumStyles?.row || 'hover:bg-white/[0.04]'}`;
 
             const position = document.createElement('span');
             position.className = 'w-8 shrink-0 text-center text-xl font-bold text-white/25';
             // if (podiumStyles) {
             // const podiumIcon = document.createElement('i');
             // podiumIcon.dataset.lucide = podiumStyles.icon;
-            // podiumIcon.className = 'h-3.5 w-3.5';
+            // podiumIcon.className = 'size-4';
             // const podiumNumber = document.createElement('span');
             // podiumNumber.textContent = entry.position;
             // position.append(podiumIcon, podiumNumber);
