@@ -1,6 +1,6 @@
-// Public reads are limited to the profile/website metadata and the safe
-// leaderboard projection. All writes go through the backend admin token.
-// Raw visitor hashes and payment details are never exposed to anonymous users.
+// Bids contain only public leaderboard data, so anonymous visitors can read
+// them. Visitor hashes remain private and every write still goes through the
+// backend Admin SDK.
 export default {
   $default: {
     allow: {
@@ -10,10 +10,7 @@ export default {
       delete: 'false',
     },
   },
-  targets: {
-    allow: { view: 'true' },
-  },
-  leaderboardEntries: {
+  bids: {
     allow: { view: 'true' },
   },
 };

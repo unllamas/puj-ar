@@ -10,8 +10,6 @@ const {
   bidsStore,
   instantConfigError,
   isInstantConfigured,
-  leaderboardStore,
-  targetsStore,
   visitsStore,
 } = require('./instant-db');
 
@@ -30,11 +28,13 @@ const VISITOR_HASH_SALT = process.env.VISITOR_HASH_SALT || crypto.randomBytes(32
 const PAGE_SIZE = 25;
 const PUBLIC_URL = String(process.env.PUBLIC_URL || '').replace(/\/$/, '');
 const TALO_ENVIRONMENT = process.env.TALO_ENVIRONMENT || 'production';
+const PAYMENT_MODE = process.env.PAYMENT_MODE === 'mock' ? 'mock' : 'talo';
 const TRUST_PROXY = process.env.TRUST_PROXY === '1';
 
 let yadioRateCache = { rate: null, fetchedAt: 0 };
 
 const store = bidsStore;
+const pendingBids = new Map();
 
 /* Visitantes anónimos persistidos en InstantDB; la API sólo expone el agregado. */
 const metrics = {
@@ -60,11 +60,6 @@ function ensureInstantConfigured() {
   if (!isInstantConfigured()) {
     throw instantConfigError();
   }
-}
-
-function targetKey(normalizedTarget) {
-  if (normalizedTarget.type === 'x') return `x:${normalizedTarget.handle.toLowerCase()}`;
-  return `website:${normalizedTarget.url.toLowerCase()}`;
 }
 
 async function recordPageVisit(req) {
@@ -387,25 +382,22 @@ function normalizeTarget(rawTarget) {
 
 async function getConfirmedBids() {
   return (await store.list())
-    .filter((bid) => bid.status === 'confirmed')
-    .sort((a, b) => b.amountUsd - a.amountUsd || a.confirmedAt - b.confirmedAt);
+    .sort((a, b) => b.amount - a.amount || a.createAt - b.createAt);
 }
 
 // La posición se proyecta sólo contra pagos confirmados: una orden pendiente
 // no ocupa un puesto hasta que Talo confirma el pago.
 async function projectedPosition(amountUsd) {
-  return 1 + (await getConfirmedBids()).filter((bid) => bid.amountUsd >= amountUsd).length;
+  return 1 + (await getConfirmedBids()).filter((bid) => bid.amount >= amountUsd).length;
 }
 
 async function currentPosition(bid) {
-  if (bid.status === 'confirmed') {
-    return (await getConfirmedBids()).findIndex((entry) => entry.id === bid.id) + 1;
-  }
-  return projectedPosition(bid.amountUsd);
+  if (pendingBids.has(bid.id)) return projectedPosition(bid.amountUsd);
+  return (await getConfirmedBids()).findIndex((entry) => entry.id === bid.id) + 1;
 }
 
 async function minimumTopBidUsd() {
-  const topAmountUsd = (await getConfirmedBids())[0]?.amountUsd || 0;
+  const topAmountUsd = (await getConfirmedBids())[0]?.amount || 0;
   return Math.max(MIN_BID_USD, topAmountUsd + BID_INCREMENT_USD);
 }
 
@@ -433,25 +425,27 @@ async function getUsdArsRate() {
 }
 
 async function confirmBid(bid) {
-  if (bid.status === 'confirmed') return bid;
-  const confirmedAt = Date.now();
-  const positionAtPayment = await projectedPosition(bid.amountUsd);
-  const updated = await store.update(bid.id, {
-    status: 'confirmed',
-    paymentStatus: 'SUCCESS',
-    confirmedAt,
-    positionAtPayment,
-    position: positionAtPayment,
-  });
-  if (updated) await leaderboardStore.upsert(updated);
-  return updated;
+  if (!pendingBids.has(bid.id)) return store.get(bid.id);
+  const confirmedBid = {
+    id: bid.id,
+    amount: bid.amountUsd,
+    createAt: Date.now(),
+    description: bid.description,
+    name: bid.displayName,
+    type: bid.type,
+    imageUrl: bid.imageUrl,
+    sourceUrl: bid.sourceUrl,
+  };
+  const savedBid = await store.insert(confirmedBid);
+  pendingBids.delete(bid.id);
+  return savedBid;
 }
 
 async function expireOldBids() {
   const now = Date.now();
-  for (const bid of await store.list()) {
-    if (bid.status === 'pending' && now > bid.expiresAt) {
-      await store.update(bid.id, { status: 'expired', paymentStatus: 'EXPIRED' });
+  for (const [bidId, bid] of pendingBids) {
+    if (now > bid.expiresAt) {
+      pendingBids.delete(bidId);
     }
   }
 }
@@ -501,6 +495,21 @@ function paymentData(payment) {
 }
 
 async function createTaloPayment({ amountArs, externalId, motive }) {
+  if (PAYMENT_MODE === 'mock') {
+    const paymentUrl = `https://example.com/mock-payment/${externalId}`;
+    return {
+      paymentId: `mock-payment-${externalId}`,
+      paymentStatus: 'SUCCESS',
+      externalId,
+      alias: 'primerea.mock',
+      cvu: '0000000000000000000000',
+      paymentUrl,
+      qrData: paymentUrl,
+      expiresAt: Date.now() + TTL_MS,
+      amount: amountArs,
+    };
+  }
+
   const payment = await getTalo().payments.create({
     user_id: process.env.TALO_USER_ID,
     price: { currency: 'ARS', amount: amountArs },
@@ -548,7 +557,7 @@ app.post('/api/webhooks/talo', express.raw({ type: '*/*', limit: '100kb' }), asy
     const externalId = event.externalId || event.data?.external_id || event.external_id;
     if (!paymentId && !externalId) return res.status(400).json({ error: 'Webhook sin identificador.' });
 
-    const bid = (await store.list()).find((entry) => entry.paymentId === paymentId || entry.id === externalId);
+    const bid = [...pendingBids.values()].find((entry) => entry.paymentId === paymentId || entry.id === externalId);
     // Responder 200 para eventos que no pertenecen a esta instancia: evita
     // reintentos infinitos y no revela información de nuestras órdenes.
     if (!bid) return res.json({ ok: true });
@@ -561,10 +570,10 @@ app.post('/api/webhooks/talo', express.raw({ type: '*/*', limit: '100kb' }), asy
     if (verified.externalId && verified.externalId !== bid.id) {
       return res.status(400).json({ error: 'Pago no coincide con la orden.' });
     }
-    if (bid.status === 'pending' && paymentIsConfirmed(verified, bid)) {
+    if (pendingBids.has(bid.id) && paymentIsConfirmed(verified, bid)) {
       await confirmBid(bid);
     } else if (['EXPIRED', 'UNDERPAID', 'OVERPAID'].includes(verified.paymentStatus)) {
-      await store.update(bid.id, { paymentStatus: verified.paymentStatus });
+      bid.paymentStatus = verified.paymentStatus;
     }
 
     return res.json({ ok: true });
@@ -599,7 +608,7 @@ app.get('/api/leaderboard', async (req, res) => {
     const pageStart = (safePage - 1) * PAGE_SIZE;
     const entries = allEntries.slice(pageStart, pageStart + PAGE_SIZE);
     const requestedAmountUsd = Number(req.query.amountUsd ?? req.query.amount);
-    const topAmountUsd = allEntries[0]?.amountUsd || 0;
+    const topAmountUsd = allEntries[0]?.amount || 0;
     res.json({
       minBidUsd: MIN_BID_USD,
       minimumTopBidUsd: await minimumTopBidUsd(),
@@ -613,19 +622,19 @@ app.get('/api/leaderboard', async (req, res) => {
       projectedPosition: Number.isFinite(requestedAmountUsd) ? await projectedPosition(requestedAmountUsd) : null,
       entries: entries.map((bid, index) => ({
         position: pageStart + index + 1,
-        identityType: bid.identityType || bid.type,
-        sourceUrl: bid.sourceUrl || bid.url,
-        displayName: bid.displayName || bid.title,
-        title: bid.displayName || bid.title,
+        identityType: bid.type,
+        sourceUrl: bid.sourceUrl,
+        displayName: bid.name,
+        title: bid.name,
         description: bid.description,
-        url: bid.sourceUrl || bid.url,
+        url: bid.sourceUrl,
         imageUrl: bid.imageUrl,
-        amountUsd: bid.amountUsd,
-        amountUsdCents: bid.amountUsdCents || bid.amountUsd * 100,
-        positionAtPayment: bid.positionAtPayment,
-        confirmedAt: bid.confirmedAt,
+        amountUsd: bid.amount,
+        amountUsdCents: bid.amount * 100,
+        positionAtPayment: pageStart + index + 1,
+        confirmedAt: bid.createAt,
         type: bid.type,
-        handle: bid.handle,
+        handle: bid.type === 'x' ? bid.name.replace(/^@/, '') : null,
       })),
     });
   } catch (error) {
@@ -660,21 +669,16 @@ app.post('/api/bids', rateLimit(5, 60_000), async (req, res) => {
     const usdArsRate = await getUsdArsRate();
     const amountArs = Math.max(1, Math.round(amountUsd * usdArsRate));
     const displayName = normalizedTarget.label;
-    const normalizedTargetKey = targetKey(normalizedTarget);
-    const visits24hAtPayment = await metrics.visitors24h();
 
     const id = crypto.randomUUID();
     bid = {
       id,
-      targetKey: normalizedTargetKey,
       identityType: normalizedTarget.type,
       sourceUrl: metadata.url,
       displayName,
       imageUrl: metadata.imageUrl,
-      amountUsdCents: amountUsd * 100,
       paymentProvider: 'talo',
       externalId: id,
-      takeoverStartedAt: null,
       paymentAlias: null,
       paymentCvu: null,
       paymentUrl: null,
@@ -693,9 +697,8 @@ app.post('/api/bids', rateLimit(5, 60_000), async (req, res) => {
       expiresAt: Date.now() + TTL_MS,
       paymentId: null,
       initialProjectedPosition: await projectedPosition(amountUsd),
-      visits24hAtPayment,
     };
-    await store.insert(bid);
+    pendingBids.set(id, bid);
 
     const payment = await createTaloPayment({
       amountArs,
@@ -704,7 +707,7 @@ app.post('/api/bids', rateLimit(5, 60_000), async (req, res) => {
     });
     paymentCreated = true;
     const providerExpiresAt = payment.expiresAt && payment.expiresAt > Date.now() ? payment.expiresAt : null;
-    const storedBid = await store.update(id, {
+    Object.assign(bid, {
       paymentId: payment.paymentId,
       paymentAlias: payment.alias,
       paymentCvu: payment.cvu,
@@ -713,17 +716,7 @@ app.post('/api/bids', rateLimit(5, 60_000), async (req, res) => {
       paymentStatus: payment.paymentStatus,
       expiresAt: providerExpiresAt ? Math.min(bid.expiresAt, providerExpiresAt) : bid.expiresAt,
     });
-    await targetsStore.upsert({
-      targetKey: normalizedTargetKey,
-      identityType: normalizedTarget.type,
-      handle: normalizedTarget.handle,
-      sourceUrl: metadata.url,
-      displayName,
-      description: metadata.description,
-      imageUrl: metadata.imageUrl,
-      createdAt: bid.createdAt,
-      updatedAt: Date.now(),
-    });
+    if (PAYMENT_MODE === 'mock') await confirmBid(bid);
 
     return res.status(201).json({
       bidId: id,
@@ -734,13 +727,13 @@ app.post('/api/bids', rateLimit(5, 60_000), async (req, res) => {
       amountUsd,
       amountArs,
       usdArsRate,
-      expiresAt: storedBid.expiresAt,
+      expiresAt: bid.expiresAt,
       projectedPosition: bid.initialProjectedPosition,
     });
   } catch (error) {
-    // Si Talo ya creó la orden, conservamos la puja pendiente para que el
-    // webhook pueda encontrarla por externalId aunque falle un write posterior.
-    if (bid && !paymentCreated) await store.remove(bid.id);
+    // Las pujas pendientes viven sólo en memoria. Si Talo ya creó la orden,
+    // conservamos esa entrada para que el webhook pueda confirmarla.
+    if (bid && !paymentCreated) pendingBids.delete(bid.id);
     if (error.message.includes('Pegá') || error.message.includes('URL')) {
       return res.status(400).json({ error: error.message });
     }
@@ -756,17 +749,18 @@ app.get('/api/bids/:id/status', rateLimit(60, 60_000), async (req, res) => {
   try {
     ensureInstantConfigured();
     await expireOldBids();
-    const bid = await store.get(req.params.id);
+    const bid = pendingBids.get(req.params.id) || await store.get(req.params.id);
     if (!bid) return res.status(404).json({ error: 'No existe esa puja.' });
 
+    const pending = pendingBids.has(bid.id);
     const position = await currentPosition(bid);
-    const topAmountUsd = (await getConfirmedBids())[0]?.amountUsd || 0;
+    const topAmountUsd = (await getConfirmedBids())[0]?.amount || 0;
     return res.json({
-      status: bid.status,
-      paymentStatus: bid.paymentStatus,
-      secondsLeft: Math.max(0, Math.floor((bid.expiresAt - Date.now()) / 1000)),
+      status: pending ? bid.status : 'confirmed',
+      paymentStatus: pending ? bid.paymentStatus : 'SUCCESS',
+      secondsLeft: pending ? Math.max(0, Math.floor((bid.expiresAt - Date.now()) / 1000)) : 0,
       projectedPosition: position,
-      outbid: bid.status === 'pending' && position > bid.initialProjectedPosition,
+      outbid: pending && position > bid.initialProjectedPosition,
       amountToBeatUsd: topAmountUsd + BID_INCREMENT_USD,
     });
   } catch (error) {

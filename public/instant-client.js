@@ -12,10 +12,10 @@
     window.instantDb = db;
     window.dispatchEvent(new CustomEvent('instant-ready', { detail: { db } }));
 
-    // This projection is public read-only. The API remains responsible for
+    // Bids are the source of truth. The API remains responsible for
     // pagination and ranking calculations; this subscription only makes the
     // board refresh quickly after a confirmed payment.
-    db.subscribeQuery({ leaderboardEntries: {} }, (payload) => {
+    db.subscribeQuery({ bids: {} }, (payload) => {
       if (payload.type === 'ok') window.dispatchEvent(new Event('instant-leaderboard-change'));
     });
   } catch (error) {

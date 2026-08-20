@@ -15,9 +15,9 @@ Ranking argentino de sitios y perfiles de X/Twitter. Una persona ingresa una URL
 | Metadata de sitios | ✅ Integrado | Lee Open Graph, Twitter Cards, `<title>`, descripción y canonical server-side. |
 | Metadata oficial de X | 🟡 Preparado | Usa X API si se configura `X_BEARER_TOKEN`; sin token intenta metadata pública de X. |
 | Conversión USD/ARS | ✅ Integrado | Yadio consulta la cotización USD/ARS y guarda la tasa usada en cada puja. |
-| Creación de pagos | ✅ Integrado | Talo Pay con transferencia en ARS. |
+| Creación de pagos | 🧪 Mock local | `PAYMENT_MODE=mock` confirma una orden hardcodeada para probar DB/UI; cambiar a `talo` para pagos reales. |
 | Verificación real de pagos | 🟡 Preparado | Webhook + consulta autenticada a Talo; requiere credenciales y URL HTTPS pública. |
-| Base de datos | 🟡 Integración lista | `targets`, `bids`, `leaderboardEntries` y `visits` definidos; el ranking público se sirve con una proyección segura. |
+| Base de datos | ✅ Integración lista | `bids` es la fuente única del ranking; `visits` conserva sólo la métrica anónima de 24 horas. |
 | Autenticación de usuarios | ⏳ Pendiente | No es necesaria para el MVP de puja rápida, pero será necesaria para administración y disputas. |
 | Visitas últimas 24 hs | ✅ InstantDB | Guarda un hash anónimo por visitante y ventana móvil de 24 hs; el hash crudo no es público. |
 
@@ -65,7 +65,7 @@ Ranking argentino de sitios y perfiles de X/Twitter. Una persona ingresa una URL
 - Entrar al board cuesta como mínimo `US$1`.
 - Para ser #1 se necesita superar el último monto confirmado del #1 por `US$1`.
 - Una persona puede pagar más de ese mínimo y establecer un nuevo mínimo a partir de su monto real.
-- El ranking se ordena por `amountUsd` descendente y, en empate, gana la confirmación anterior.
+- El ranking se ordena por `amount` descendente y, en empate, gana el `createAt` más antiguo.
 - Los pagos pendientes no reservan una posición hasta confirmarse.
 - Al cargar o actualizar la página, el selector se sincroniza con el mínimo vigente para reclamar el #1 y muestra `#1`. Después de usar `+` o `−`, se respeta la elección manual del usuario.
 
@@ -114,32 +114,22 @@ El título visible y persistido es siempre el dominio normalizado, por ejemplo `
 
 ## Modelo de datos de InstantDB
 
-El esquema está en [`instant.schema.ts`](./instant.schema.ts) y se publica con `npx instant-cli@latest push schema`. Se separan los datos visibles del ranking de los datos sensibles de pagos y visitas.
+El esquema está en [`instant.schema.ts`](./instant.schema.ts) y se publica con `npx instant-cli@latest push schema`. `bids` es la única fuente de verdad del leaderboard.
 
 ### `bids`
 
-Una fila por intento de reclamo/pago, escrita sólo por el backend:
+Se crea una fila únicamente después de que el pago se confirma. Contiene sólo:
 
-- `bidKey`, `status`, `paymentStatus`, `paymentId` y `externalId`.
-- `identityType`, `sourceUrl`, `handle`, `displayName`, `description` e `imageUrl`.
-- `amountUsd` y `amountUsdCents`: la oferta usada para ordenar el ranking.
-- `usdArsRate`: cotización usada para reconstruir el importe de verificación.
-- `positionAtPayment`, `createdAt`, `confirmedAt`, `expiresAt` y `visits24hAtPayment`.
-- Datos de Talo (`paymentAlias`, `paymentCvu`, `paymentUrl`, `qrData`) sólo en el backend.
+- `id`: id implícito de InstantDB y de la puja.
+- `amount`: oferta en USD enteros.
+- `createAt`: timestamp de confirmación y creación del registro.
+- `description`: metadata obtenida server-side.
+- `name`: `@handle` para X o `dominio.com` para websites.
+- `type`: `x` o `website`.
+- `imageUrl`: foto de perfil de X o favicon del website.
+- `sourceUrl`: URL final normalizada/canonical.
 
-No se guarda `amountArs`: se calcula al crear el pago y se reconstruye como `round(amountUsd * usdArsRate)` para validar el importe exacto de Talo. Tampoco se guarda el título HTML del sitio: `displayName` es siempre `@handle` para X o el dominio (`dominio.com`) para websites.
-
-### `targets`
-
-Perfil normalizado de X o website, deduplicado por `targetKey`:
-
-- `identityType`, `handle`, `sourceUrl` y `displayName`.
-- `description`, `imageUrl`, `createdAt` y `updatedAt`.
-- Para websites, `imageUrl` es el favicon de Google S2; para X, la foto de perfil devuelta por X.
-
-### `leaderboardEntries`
-
-Proyección pública y de sólo lectura que contiene únicamente los campos necesarios para el ranking: `displayName`, URL, descripción, imagen, oferta en USD, posición, visitas capturadas al pagar y `confirmedAt`. El navegador la suscribe con el cliente vanilla de InstantDB para refrescar el board.
+No se guardan estados de pago, alias, CVU, QR, importe ARS, tasa Yadio, posiciones calculadas ni títulos HTML. Mientras el pago está pendiente, la puja vive sólo en memoria para poder completar el flujo; si el proceso se reinicia, esa operación pendiente no se recupera.
 
 ### `visits`
 
@@ -151,39 +141,24 @@ Una fila por visitante anónimo aproximado:
 
 La consulta cuenta filas con `lastSeenAt` dentro de las últimas 24 horas y limpia las vencidas. `visits` es privado; sólo se publica el agregado `visits24h` mediante `/api/leaderboard`.
 
-### Registro compatible con el ejemplo de la competencia
+### Registro de ranking
 
-La entidad de ranking usa nombres equivalentes al ejemplo recibido, conserva la oferta en USD y la tasa usada para la conversión, junto con los identificadores de Talo:
+El registro persistido queda reducido a:
 
 ```json
 {
   "id": "uuid",
-  "identityType": "website",
-  "sourceUrl": "https://ejemplo.com/",
-  "displayName": "Ejemplo.com",
-  "imageUrl": "https://ejemplo.com/favicon.png",
+  "amount": 4,
+  "createAt": 1787221129381,
   "description": "Descripción obtenida del sitio",
-  "amountUsd": 4,
-  "amountUsdCents": 400,
-  "usdArsRate": 1583.67,
-  "paymentProvider": "talo",
-  "paymentId": "talo-payment-id",
-  "paymentAlias": "primerea.ar.talo",
-  "paymentCvu": "0000000000000000000000",
-  "paymentUrl": null,
-  "qrData": "...",
-  "externalId": "uuid",
-  "paymentStatus": "SUCCESS",
-  "status": "confirmed",
-  "takeoverStartedAt": null,
-  "positionAtPayment": 1,
-  "createdAt": "2026-08-20T07:24:10.218Z",
-  "confirmedAt": "2026-08-20T07:24:15.218Z",
-  "expiresAt": "2026-08-20T07:39:10.218Z"
+  "name": "ejemplo.com",
+  "type": "website",
+  "imageUrl": "https://www.google.com/s2/favicons?domain=ejemplo.com&sz=128",
+  "sourceUrl": "https://ejemplo.com/"
 }
 ```
 
-`amountUsd` es el valor de ranking en dólares enteros. `amountUsdCents` queda disponible para una columna monetaria compatible con servicios que prefieren importes en centavos. El importe ARS exacto no se persiste.
+El #1 siempre es `bids[0]` después de ordenar por `amount DESC, createAt ASC`. La API conserva `amountUsd` como nombre de entrada/salida para no acoplar la UI al nombre interno de la DB.
 
 ## Integraciones
 
@@ -204,6 +179,8 @@ Para producción todavía faltan:
 - `PUBLIC_URL` HTTPS accesible por Talo.
 - Prueba de webhook en sandbox y luego producción.
 
+Durante las pruebas de persistencia se puede usar `PAYMENT_MODE=mock`. En ese modo el backend devuelve alias, CVU, QR y estado `SUCCESS` hardcodeados, confirma la puja y persiste el registro sin llamar a Talo. El valor por defecto del código es `talo` si la variable no existe.
+
 ### Yadio — ✅ Integrado
 
 El backend consulta:
@@ -212,7 +189,7 @@ El backend consulta:
 GET https://api.yadio.io/convert/1/USD/ARS
 ```
 
-Usa `result` como cotización ARS por USD, mantiene un cache corto y guarda la tasa utilizada junto a cada puja. El cliente ve el valor en USD y su aproximación en ARS.
+Usa `result` como cotización ARS por USD y mantiene un cache corto. La tasa se usa sólo durante el flujo de pago; no se persiste en `bids`.
 
 ### X API — 🟡 Preparado
 
@@ -220,9 +197,9 @@ La consulta prevista es el endpoint de usuarios por username con los campos de p
 
 ### InstantDB — ✅ Integrado
 
-El backend usa [`@instantdb/admin`](https://www.instantdb.com/docs/backend) desde `instant-db.js`; ya no depende de un `Map` en memoria. El frontend carga [`@instantdb/core`](https://www.instantdb.com/docs/start-vanilla) como ESM y se suscribe a `leaderboardEntries` para refrescar el ranking después de una confirmación.
+El backend usa [`@instantdb/admin`](https://www.instantdb.com/docs/backend) desde `instant-db.js`. El frontend carga [`@instantdb/core`](https://www.instantdb.com/docs/start-vanilla) como ESM y se suscribe directamente a `bids` para refrescar el ranking después de una confirmación.
 
-Los permisos de [`instant.perms.ts`](./instant.perms.ts) dejan públicos sólo `targets` y `leaderboardEntries` en modo lectura. `bids` y `visits` quedan disponibles únicamente para el servidor con `INSTANT_APP_ADMIN_TOKEN`, porque contienen datos de pagos y hashes de visitantes.
+Los permisos de [`instant.perms.ts`](./instant.perms.ts) dejan `bids` públicos en lectura porque sólo contienen datos del ranking. `visits` permanece privado y las escrituras se realizan únicamente desde el backend con `INSTANT_APP_ADMIN_TOKEN`.
 
 Para conectar otro app o preparar un entorno nuevo:
 
@@ -313,6 +290,8 @@ TRUST_PROXY=0
 PAYMENT_TTL_MINUTES=15
 PORT=3000
 
+PAYMENT_MODE=mock
+
 INSTANT_APP_ID=
 INSTANT_APP_ADMIN_TOKEN=
 ```
@@ -325,7 +304,29 @@ cp .env.example .env
 pnpm dev
 ```
 
-Con `INSTANT_APP_ID` e `INSTANT_APP_ADMIN_TOKEN` completos, el servidor persiste pujas, perfiles/websites y visitas en InstantDB. Sin esas variables, la API de ranking responde `503` para evitar volver silenciosamente a datos temporales.
+Con `INSTANT_APP_ID` e `INSTANT_APP_ADMIN_TOKEN` completos, el servidor persiste pujas confirmadas y visitas en InstantDB. Sin esas variables, la API de ranking responde `503` para evitar volver silenciosamente a datos temporales.
+
+## Prueba de persistencia sin Talo
+
+Para probar el guardado de un website o perfil sin crear pagos:
+
+```env
+PAYMENT_MODE=mock
+```
+
+Con el servidor levantado, enviar:
+
+```bash
+curl -X POST http://localhost:3000/api/bids \
+  -H 'Content-Type: application/json' \
+  -d '{"target":"https://www.mozilla.org","amountUsd":2}'
+
+curl -X POST http://localhost:3000/api/bids \
+  -H 'Content-Type: application/json' \
+  -d '{"target":"@OpenAI","amountUsd":1}'
+```
+
+El modo mock devuelve alias, CVU y QR hardcodeados, confirma la puja y guarda sólo `bids` en InstantDB. El monto ARS sólo aparece en la respuesta para alimentar el modal; no se persiste. Para volver a Talo, usar `PAYMENT_MODE=talo`.
 
 ## Roadmap
 
@@ -335,7 +336,7 @@ Con `INSTANT_APP_ID` e `INSTANT_APP_ADMIN_TOKEN` completos, el servidor persiste
 - [ ] Exponer `PUBLIC_URL` HTTPS y probar webhook real.
 - [ ] Definir política para pagos vencidos, duplicados, underpaid y overpaid.
 - [x] Elegir InstantDB y reemplazar el store en memoria.
-- [x] Persistir `bids`, `targets` y visitas únicas de 24 horas.
+- [x] Persistir `bids` confirmadas y visitas únicas de 24 horas.
 - [x] Crear/configurar el app InstantDB, cargar credenciales y ejecutar `push schema` / `push perms`.
 - [ ] Incorporar idempotencia persistente para webhooks y creación de pagos.
 - [ ] Registrar auditoría de cambios de posición y cotización usada.
@@ -363,8 +364,8 @@ Con `INSTANT_APP_ID` e `INSTANT_APP_ADMIN_TOKEN` completos, el servidor persiste
 ├── public/
 │   ├── index.html       # UI, ranking, paginación y modales
 │   └── instant-client.js # Cliente público vanilla + suscripción del ranking
-├── instant.schema.ts    # Schema de targets, bids, leaderboard y visits
-├── instant.perms.ts     # Lectura pública segura; escrituras sólo backend
+├── instant.schema.ts    # Schema reducido de bids y visits
+├── instant.perms.ts     # Lectura pública de bids; escrituras sólo backend
 ├── instant-db.js        # Adaptadores del Admin SDK
 ├── server.js            # API, lógica de ranking, metadata, Yadio y Talo
 ├── .env.example         # Configuración documentada
