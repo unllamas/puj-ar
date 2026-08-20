@@ -356,6 +356,7 @@ Recibe eventos de Talo. Si existe `TALO_WEBHOOK_SECRET`, valida HMAC antes de co
 - Confirmación basada en consulta autenticada a Talo, no sólo en el payload del webhook.
 - Validación opcional de firma HMAC del webhook.
 - Rate limit básico: hasta 10 intentos de creación de puja por minuto por IP y hasta 60 consultas de estado por minuto. Cuando se alcanza el límite, la API devuelve `429`, `Retry-After` y los segundos restantes.
+- Metadata de websites y perfiles cacheada durante 5 minutos para evitar repetir DNS, HTML y consultas a X para el mismo target.
 - Headers de seguridad HTTP y respuestas API sin cache.
 - Sanitización de texto y validación de URLs.
 - Resolver de metadata con timeout, límite de bytes, redirects limitados y bloqueo de IPs privadas para reducir SSRF.
@@ -423,6 +424,8 @@ curl -X POST http://localhost:3000/api/bids \
 
 La respuesta debe ser `201 Created` y contener `bidId`, `cvu`, `alias`, `paymentUrl`, `amountArs` y `expiresAt`. Guardar el `bidId`, el `cvu` y el `amountArs` de esa respuesta.
 
+En Sandbox también aparece temporalmente el botón `Simular pago Sandbox` debajo del monto del modal. Ese botón llama a `POST /api/bids/:id/mock-payment`, que usa `talo.sandbox.simulateCvuTransfer` con el CVU y el monto exacto. No está disponible cuando `TALO_ENVIRONMENT=production`.
+
 Consultar el estado inicial:
 
 ```bash
@@ -432,6 +435,10 @@ curl http://localhost:3000/api/bids/<bidId>/status
 El resultado esperado antes de transferir es `paymentStatus: "PENDING"`.
 
 ### Simular la transferencia
+
+Para validar el modal con una transferencia aceptada, el monto enviado debe ser exactamente el `amountArs` de la orden. En Sandbox no se usa dinero real: el SDK simula una transferencia entrante al CVU de la orden.
+
+Si iniciás la orden desde la UI, podés obtener `bidId`, `cvu` y `amountArs` desde la respuesta `POST /api/bids` en DevTools → Network. No alcanza con abrir el modal o copiar el alias: también hay que simular la transferencia.
 
 Talo expone en Sandbox un faucet que simula una transferencia entrante al CVU del pago. La forma recomendada en este proyecto es usar el SDK, que obtiene el token automáticamente:
 
@@ -530,7 +537,6 @@ La entrada confirmada aparecerá ordenada por `amountArs` en la respuesta de la 
 .
 ├── public/
 │   ├── index.html        # UI, ranking, paginación, modales y eventos
-│   ├── instant-client.js # Cliente público vanilla + suscripción del ranking
 │   ├── umami-client.js   # Carga condicional del tracker y cola de eventos
 │   └── assets/            # Imágenes ASCII del hero y footer
 ├── instant.schema.ts     # Schema reducido de bids

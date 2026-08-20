@@ -8,7 +8,6 @@
     <script src="https://unpkg.com/lucide@latest"></script>
     <script src="https://cdn.jsdelivr.net/gh/davidshimjs/qrcodejs/qrcode.min.js"></script>
     <script src="/umami-client.js"></script>
-    <script type="module" src="/instant-client.js"></script>
 
     <!-- Styles -->
     <link rel="stylesheet" href="/style.css" />
@@ -210,6 +209,8 @@
             <p class="text-xs text-white/40">ARS</p>
           </div>
         </div>
+
+        <button id="mockPayBtn" type="button" class="btn btn-md btn-secondary w-full">Simular pago Sandbox</button>
       </div>
     </div>
 
@@ -250,10 +251,13 @@
       let currentBidId = null;
       let pollTimer = null;
       let countdownTimer = null;
+      let statusRequestInFlight = false;
       let submitting = false;
+      let mockPaymentEnabled = false;
       let bidAmountTouched = false;
       let faviconTimer = null;
       let faviconRequestId = 0;
+      let boardRequestController = null;
 
       const $ = (id) => document.getElementById(id);
       const fmtArs = (value) => '$' + Number(value).toLocaleString('es-AR', { maximumFractionDigits: 0 });
@@ -377,10 +381,14 @@
       }
 
       async function loadBoard(page = currentPage) {
+        boardRequestController?.abort();
+        const requestController = new AbortController();
+        boardRequestController = requestController;
         try {
           currentPage = Math.max(1, page);
           const response = await fetch(
             `/api/leaderboard?page=${currentPage}&amountArs=${encodeURIComponent(bidAmount)}`,
+            { signal: requestController.signal },
           );
           if (!response.ok) throw new Error('No se pudo cargar el ranking.');
           const data = await response.json();
@@ -495,7 +503,10 @@
           });
           lucide.createIcons();
         } catch (error) {
+          if (error.name === 'AbortError') return;
           console.error(error);
+        } finally {
+          if (boardRequestController === requestController) boardRequestController = null;
         }
       }
 
@@ -550,6 +561,37 @@
         }
       }
 
+      async function simulateMockPayment() {
+        if (!currentBidId || !mockPaymentEnabled) return;
+        const button = $('mockPayBtn');
+        button.disabled = true;
+        button.textContent = 'Simulando transferencia…';
+        track('mock_payment_started', { amount_ars: bidAmount });
+        try {
+          const response = await fetch(`/api/bids/${currentBidId}/mock-payment`, { method: 'POST' });
+          const data = await response.json();
+          if (!response.ok) throw new Error(data.error || 'No se pudo simular el pago.');
+          renderPaymentStatus('loader-circle', 'Verificando…');
+          track('mock_payment_submitted', { amount_ars: data.amountArs });
+        } catch (error) {
+          button.disabled = false;
+          button.textContent = 'Simular pago Sandbox';
+          renderPaymentStatus('triangle-alert', error.message, 'text-[#bd806f]');
+          track('mock_payment_failed', { amount_ars: bidAmount });
+        }
+      }
+
+      async function loadRuntimeConfig() {
+        try {
+          const response = await fetch('/api/config', { cache: 'no-store' });
+          const config = await response.json();
+          mockPaymentEnabled = Boolean(config.mockPaymentEnabled);
+          if (mockPaymentEnabled) show('mockPayBtn');
+        } catch (error) {
+          console.warn('No se pudo cargar la configuración del frontend:', error);
+        }
+      }
+
       function openPayModal(data) {
         currentBidId = data.bidId;
         $('aliasInput').value = data.alias || 'No disponible';
@@ -564,6 +606,8 @@
         }
         $('outbidAlert').dataset.tracked = '';
         hide('outbidAlert');
+        $('mockPayBtn').disabled = false;
+        $('mockPayBtn').textContent = 'Simular pago Sandbox';
         openFlex('payModal');
         // renderPaymentStatus('loader-circle', 'Esperando tu transferencia…');
 
@@ -579,7 +623,8 @@
 
         clearInterval(pollTimer);
         pollTimer = setInterval(async () => {
-          if (!currentBidId) return;
+          if (!currentBidId || statusRequestInFlight) return;
+          statusRequestInFlight = true;
           try {
             const response = await fetch(`/api/bids/${currentBidId}/status`);
             const status = await response.json();
@@ -619,6 +664,8 @@
             }
           } catch (error) {
             console.error(error);
+          } finally {
+            statusRequestInFlight = false;
           }
         }, 4000);
       }
@@ -673,15 +720,15 @@
       });
       $('inTarget').addEventListener('input', updateTargetIcon);
       $('closePay').addEventListener('click', cancelPayment);
+      $('mockPayBtn').addEventListener('click', simulateMockPayment);
       $('copyAliasBtn').addEventListener('click', copyAlias);
       $('closeSuccess').addEventListener('click', () => {
         hide('successModal');
         loadBoard();
       });
 
-      window.addEventListener('instant-leaderboard-change', () => loadBoard(currentPage));
-
       loadBoard();
+      loadRuntimeConfig();
       setInterval(loadBoard, 15000);
       lucide.createIcons();
     </script>

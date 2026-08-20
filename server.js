@@ -15,6 +15,8 @@ const BID_INCREMENT_ARS = 1_000;
 const TTL_MS = Number(process.env.PAYMENT_TTL_MINUTES || 15) * 60 * 1000;
 const METADATA_TIMEOUT_MS = Math.max(1, Number(process.env.METADATA_TIMEOUT_SECONDS || 5)) * 1000;
 const METADATA_MAX_BYTES = Math.max(50_000, Number(process.env.METADATA_MAX_BYTES || 500_000));
+const METADATA_CACHE_TTL_MS = 5 * 60_000;
+const METADATA_CACHE_MAX_ENTRIES = 500;
 const X_API_BASE_URL = String(process.env.X_API_BASE_URL || 'https://api.x.com').replace(/\/$/, '');
 const PAGE_SIZE = 25;
 const BID_CREATION_RATE_LIMIT = 10;
@@ -31,6 +33,8 @@ const formatArs = (value) => `$${Number(value).toLocaleString('es-AR', { maximum
 
 const store = bidsStore;
 const pendingBids = new Map();
+const metadataCache = new Map();
+const metadataInFlight = new Map();
 
 function ensureInstantConfigured() {
   if (!isInstantConfigured()) {
@@ -299,7 +303,7 @@ async function fetchXProfile(handle) {
   }
 }
 
-async function resolveTargetMetadata(normalizedTarget) {
+async function resolveTargetMetadataUncached(normalizedTarget) {
   const fallback = targetFallbackMetadata(normalizedTarget);
 
   try {
@@ -316,6 +320,28 @@ async function resolveTargetMetadata(normalizedTarget) {
     console.warn(`No se pudo obtener metadata de ${normalizedTarget.url}: ${error.message}`);
     return fallback;
   }
+}
+
+async function resolveTargetMetadata(normalizedTarget) {
+  const cacheKey = `${normalizedTarget.type}:${normalizedTarget.url}`;
+  const cached = metadataCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) return cached.metadata;
+
+  const existingRequest = metadataInFlight.get(cacheKey);
+  if (existingRequest) return existingRequest;
+
+  const request = resolveTargetMetadataUncached(normalizedTarget)
+    .then((metadata) => {
+      metadataCache.set(cacheKey, { metadata, expiresAt: Date.now() + METADATA_CACHE_TTL_MS });
+      while (metadataCache.size > METADATA_CACHE_MAX_ENTRIES) {
+        metadataCache.delete(metadataCache.keys().next().value);
+      }
+      return metadata;
+    })
+    .finally(() => metadataInFlight.delete(cacheKey));
+
+  metadataInFlight.set(cacheKey, request);
+  return request;
 }
 
 function normalizeTarget(rawTarget) {
@@ -363,19 +389,12 @@ async function getConfirmedBids() {
   return (await store.list()).sort((a, b) => b.amount - a.amount || a.createAt - b.createAt);
 }
 
-// La posición se proyecta sólo contra pagos confirmados: una orden pendiente
-// no ocupa un puesto hasta que Talo confirma el pago.
-async function projectedPosition(amountArs) {
-  return 1 + (await getConfirmedBids()).filter((bid) => bid.amount >= amountArs).length;
+function projectedPositionFromBids(amountArs, bids) {
+  return 1 + bids.filter((bid) => bid.amount >= amountArs).length;
 }
 
-async function currentPosition(bid) {
-  if (pendingBids.has(bid.id)) return projectedPosition(bid.amountArs);
-  return (await getConfirmedBids()).findIndex((entry) => entry.id === bid.id) + 1;
-}
-
-async function minimumTopBidArs() {
-  const topAmountArs = (await getConfirmedBids())[0]?.amount || 0;
+function minimumTopBidArsFromBids(bids) {
+  const topAmountArs = bids[0]?.amount || 0;
   return Math.max(MIN_BID_ARS, topAmountArs + BID_INCREMENT_ARS);
 }
 
@@ -552,6 +571,7 @@ app.get('/api/config', (req, res) => {
   res.json({
     instantAppId: INSTANT_APP_ID || null,
     umami: getUmamiClientConfig(),
+    mockPaymentEnabled: TALO_ENVIRONMENT === 'sandbox',
   });
 });
 
@@ -565,7 +585,7 @@ app.get('/api/leaderboard', async (req, res) => {
   try {
     ensureInstantConfigured();
     await expireOldBids();
-    const allEntries = await getConfirmedBids();
+    const [allEntries, visitorSummary] = await Promise.all([getConfirmedBids(), getVisitors24h()]);
     const requestedPage = Number.parseInt(req.query.page, 10);
     const page = Number.isInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
     const total = allEntries.length;
@@ -577,14 +597,16 @@ app.get('/api/leaderboard', async (req, res) => {
     const topAmountArs = allEntries[0]?.amount || 0;
     res.json({
       minBidArs: MIN_BID_ARS,
-      minimumTopBidArs: await minimumTopBidArs(),
+      minimumTopBidArs: minimumTopBidArsFromBids(allEntries),
       topAmountArs,
-      visitors24h: (await getVisitors24h())?.visitors24h ?? null,
+      visitors24h: visitorSummary?.visitors24h ?? null,
       page: safePage,
       pageSize: PAGE_SIZE,
       total,
       totalPages,
-      projectedPosition: Number.isFinite(requestedAmountArs) ? await projectedPosition(requestedAmountArs) : null,
+      projectedPosition: Number.isFinite(requestedAmountArs)
+        ? projectedPositionFromBids(requestedAmountArs, allEntries)
+        : null,
       entries: entries.map((bid, index) => ({
         position: pageStart + index + 1,
         identityType: bid.type,
@@ -629,16 +651,16 @@ app.post('/api/bids', rateLimit(BID_CREATION_RATE_LIMIT, BID_CREATION_RATE_WINDO
     }
     if (amountArs > 1_000_000_000) return res.status(400).json({ error: 'Monto fuera de rango.' });
 
-    const metadata = await resolveTargetMetadata(normalizedTarget);
     const displayName = normalizedTarget.label;
+    const fallbackMetadata = targetFallbackMetadata(normalizedTarget);
 
     const id = crypto.randomUUID();
     bid = {
       id,
       identityType: normalizedTarget.type,
-      sourceUrl: metadata.url,
+      sourceUrl: fallbackMetadata.url,
       displayName,
-      imageUrl: metadata.imageUrl,
+      imageUrl: fallbackMetadata.imageUrl,
       paymentProvider: 'talo',
       externalId: id,
       paymentAlias: null,
@@ -648,33 +670,49 @@ app.post('/api/bids', rateLimit(BID_CREATION_RATE_LIMIT, BID_CREATION_RATE_WINDO
       type: normalizedTarget.type,
       handle: normalizedTarget.handle,
       title: displayName,
-      description: metadata.description,
-      url: metadata.url,
+      description: fallbackMetadata.description,
+      url: fallbackMetadata.url,
       amountArs,
       status: 'pending',
       paymentStatus: 'PENDING',
       createdAt: Date.now(),
       expiresAt: Date.now() + TTL_MS,
       paymentId: null,
-      initialProjectedPosition: await projectedPosition(amountArs),
+      initialProjectedPosition: 1,
     };
     pendingBids.set(id, bid);
 
-    const payment = await createTaloPayment({
+    // Metadata, ranking and Talo son independientes. Ejecutarlos en paralelo
+    // evita que la factura espere a que termine el resolver del sitio.
+    const paymentPromise = createTaloPayment({
       amountArs,
       externalId: id,
       motive: `Puja ${displayName} - ${formatArs(amountArs)}`,
+    }).then((payment) => {
+      paymentCreated = true;
+      const providerExpiresAt = payment.expiresAt && payment.expiresAt > Date.now() ? payment.expiresAt : null;
+      Object.assign(bid, {
+        paymentId: payment.paymentId,
+        paymentAlias: payment.alias,
+        paymentCvu: payment.cvu,
+        paymentUrl: payment.paymentUrl,
+        qrData: payment.qrData,
+        paymentStatus: payment.paymentStatus,
+        expiresAt: providerExpiresAt ? Math.min(bid.expiresAt, providerExpiresAt) : bid.expiresAt,
+      });
+      return payment;
     });
-    paymentCreated = true;
-    const providerExpiresAt = payment.expiresAt && payment.expiresAt > Date.now() ? payment.expiresAt : null;
+    const [metadata, confirmedBids, payment] = await Promise.all([
+      resolveTargetMetadata(normalizedTarget),
+      getConfirmedBids(),
+      paymentPromise,
+    ]);
     Object.assign(bid, {
-      paymentId: payment.paymentId,
-      paymentAlias: payment.alias,
-      paymentCvu: payment.cvu,
-      paymentUrl: payment.paymentUrl,
-      qrData: payment.qrData,
-      paymentStatus: payment.paymentStatus,
-      expiresAt: providerExpiresAt ? Math.min(bid.expiresAt, providerExpiresAt) : bid.expiresAt,
+      sourceUrl: metadata.url,
+      imageUrl: metadata.imageUrl,
+      description: metadata.description,
+      url: metadata.url,
+      initialProjectedPosition: projectedPositionFromBids(amountArs, confirmedBids),
     });
     return res.status(201).json({
       bidId: id,
@@ -701,11 +739,34 @@ app.post('/api/bids', rateLimit(BID_CREATION_RATE_LIMIT, BID_CREATION_RATE_WINDO
   }
 });
 
+// Sólo disponible en Sandbox. Usa el faucet oficial de Talo para simular una
+// transferencia entrante por el monto exacto de la orden.
+app.post('/api/bids/:id/mock-payment', rateLimit(10, 60_000), async (req, res) => {
+  try {
+    if (TALO_ENVIRONMENT !== 'sandbox') return res.status(404).json({ error: 'Ruta no disponible fuera de Sandbox.' });
+    const bid = pendingBids.get(req.params.id);
+    if (!bid) return res.status(404).json({ error: 'No existe una puja pendiente.' });
+    if (!bid.paymentCvu) return res.status(409).json({ error: 'La orden todavía no tiene CVU disponible.' });
+
+    await getTalo().sandbox.simulateCvuTransfer(bid.paymentCvu, { amount: bid.amountArs });
+    return res.json({ ok: true, amountArs: bid.amountArs, paymentStatus: 'PENDING' });
+  } catch (error) {
+    console.error('Error simulando pago Sandbox:', error.message);
+    return res.status(502).json({ error: 'No pudimos simular la transferencia en Sandbox.' });
+  }
+});
+
 app.get('/api/bids/:id/status', rateLimit(60, 60_000), async (req, res) => {
   try {
     ensureInstantConfigured();
     await expireOldBids();
-    const bid = pendingBids.get(req.params.id) || (await store.get(req.params.id));
+    let bid = pendingBids.get(req.params.id);
+    const wasPending = Boolean(bid);
+    let confirmedBids = null;
+    if (!bid) {
+      confirmedBids = await getConfirmedBids();
+      bid = confirmedBids.find((entry) => entry.id === req.params.id) || null;
+    }
     if (!bid) return res.status(404).json({ error: 'No existe esa puja.' });
 
     let providerPayment = null;
@@ -720,8 +781,13 @@ app.get('/api/bids/:id/status', rateLimit(60, 60_000), async (req, res) => {
     }
 
     const pending = pendingBids.has(bid.id);
-    const position = await currentPosition(bid);
-    const topAmountArs = (await getConfirmedBids())[0]?.amount || 0;
+    // La confirmación puede haber ocurrido durante el GET a Talo; en ese
+    // caso necesitamos leer el ranking una sola vez con el estado final.
+    if (wasPending || !confirmedBids) confirmedBids = await getConfirmedBids();
+    const position = pending
+      ? projectedPositionFromBids(bid.amountArs, confirmedBids)
+      : confirmedBids.findIndex((entry) => entry.id === bid.id) + 1;
+    const topAmountArs = confirmedBids[0]?.amount || 0;
     return res.json({
       status: pending ? bid.status : 'confirmed',
       paymentStatus: pending ? bid.paymentStatus : providerPayment?.paymentStatus || 'SUCCESS',
