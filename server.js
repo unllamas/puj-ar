@@ -48,6 +48,7 @@ const store = {
     return bid;
   },
   remove: (id) => bids.delete(id),
+  clear: () => bids.clear(),
 };
 
 /*
@@ -68,6 +69,13 @@ const metrics = {
   visitors24h: () => {
     metrics.prune();
     return recentVisitors.size;
+  },
+  clear: () => recentVisitors.clear(),
+  seedVisitors: (count, now) => {
+    metrics.clear();
+    for (let index = 0; index < count; index += 1) {
+      metrics.recordVisitor(`mock-visitor-${index}`, now - (index % 1_440) * 60 * 1000);
+    }
   },
 };
 
@@ -575,6 +583,80 @@ app.use(express.static(path.join(__dirname, 'public')));
    API
    ============================================================ */
 
+const MOCK_NAMES = [
+  'mate.dev',
+  'mateconcodigo.com',
+  'cordoba.builders',
+  'buenosaires.studio',
+  'cafecito.tools',
+  'pixelmate.ar',
+  'litoral.dev',
+  'andescoders.com',
+  'pampa.design',
+  'rioplatense.ai',
+];
+
+function buildMockBid(index, usdArsRate, now) {
+  const id = crypto.randomUUID();
+  const identityType = index % 4 === 0 ? 'x' : 'website';
+  const slug = MOCK_NAMES[index % MOCK_NAMES.length].replace(/\.com|\.ar/g, '').replace(/\W+/g, '_');
+  const sourceUrl = identityType === 'x' ? `https://x.com/${slug}` : `https://${MOCK_NAMES[index % MOCK_NAMES.length]}`;
+  const handle = identityType === 'x' ? slug : null;
+  const displayName = identityType === 'x' ? `@${slug}` : MOCK_NAMES[index % MOCK_NAMES.length];
+  const description = identityType === 'x'
+    ? `Perfil mock de ${displayName} para probar el ranking.`
+    : `Sitio mock de ${displayName} generado para probar la interfaz.`;
+  const amountUsd = Math.max(1, 34 - index);
+  const confirmedAt = now - (index + 1) * 7 * 60 * 1000;
+  const createdAt = confirmedAt - 2_000;
+
+  return {
+    id,
+    identityType,
+    sourceUrl,
+    displayName,
+    imageUrl: `https://api.dicebear.com/9.x/shapes/png?seed=primerea-mock-${index}`,
+    description,
+    amountUsd,
+    amountUsdCents: amountUsd * 100,
+    amountArs: Math.round(amountUsd * usdArsRate),
+    usdArsRate,
+    paymentProvider: 'talo',
+    paymentId: `mock_seed_payment_${id}`,
+    paymentAlias: 'primerea.ar.talo',
+    paymentCvu: '0000000000000000000000',
+    paymentUrl: null,
+    externalId: id,
+    takeoverStartedAt: null,
+    createdAt,
+    confirmedAt,
+    expiresAt: createdAt + TTL_MS,
+    type: identityType,
+    handle,
+    title: displayName,
+    url: sourceUrl,
+    status: 'confirmed',
+    paymentStatus: 'SUCCESS',
+    positionAtPayment: index + 1,
+  };
+}
+
+app.post('/api/mock/seed', rateLimit(3, 60_000), async (req, res) => {
+  if (!MOCK) return res.status(404).json({ error: 'El generador mock sólo está disponible en TALO_MOCK=1.' });
+  const requestedCount = Number.parseInt(req.body?.count, 10);
+  const count = Number.isInteger(requestedCount) ? Math.min(Math.max(requestedCount, 1), 100) : 34;
+  const usdArsRate = await getUsdArsRate();
+  const now = Date.now();
+
+  store.clear();
+  for (let index = 0; index < count; index += 1) {
+    store.insert(buildMockBid(index, usdArsRate, now));
+  }
+  metrics.seedVisitors(4044, now);
+
+  return res.json({ ok: true, count, usdArsRate });
+});
+
 app.get('/api/leaderboard', async (req, res) => {
   try {
     const usdArsRate = await getUsdArsRate();
@@ -595,6 +677,7 @@ app.get('/api/leaderboard', async (req, res) => {
       topAmountUsd,
       usdArsRate,
       visits24h: metrics.visitors24h(),
+      mockMode: MOCK,
       page: safePage,
       pageSize: PAGE_SIZE,
       total,
@@ -602,11 +685,15 @@ app.get('/api/leaderboard', async (req, res) => {
       projectedPosition: Number.isFinite(requestedAmountUsd) ? projectedPosition(requestedAmountUsd) : null,
       entries: entries.map((bid, index) => ({
         position: pageStart + index + 1,
+        identityType: bid.identityType || bid.type,
+        sourceUrl: bid.sourceUrl || bid.url,
+        displayName: bid.displayName || bid.title,
         title: bid.title,
         description: bid.description,
         url: bid.url,
         imageUrl: bid.imageUrl,
         amountUsd: bid.amountUsd,
+        amountUsdCents: bid.amountUsdCents || bid.amountUsd * 100,
         amountArs: bid.amountArs,
         positionAtPayment: bid.positionAtPayment,
         confirmedAt: bid.confirmedAt,
@@ -644,12 +731,23 @@ app.post('/api/bids', rateLimit(5, 60_000), async (req, res) => {
     const id = crypto.randomUUID();
     bid = {
       id,
+      identityType: normalizedTarget.type,
+      sourceUrl: metadata.url,
+      displayName: metadata.title,
+      imageUrl: metadata.imageUrl,
+      amountUsdCents: amountUsd * 100,
+      paymentProvider: 'talo',
+      externalId: id,
+      takeoverStartedAt: null,
+      paymentAlias: null,
+      paymentCvu: null,
+      paymentUrl: null,
+      qrData: null,
       type: normalizedTarget.type,
       handle: normalizedTarget.handle,
       title: metadata.title,
       description: metadata.description,
       url: metadata.url,
-      imageUrl: metadata.imageUrl,
       amountUsd,
       amountArs,
       usdArsRate,
@@ -670,6 +768,10 @@ app.post('/api/bids', rateLimit(5, 60_000), async (req, res) => {
     const providerExpiresAt = payment.expiresAt && payment.expiresAt > Date.now() ? payment.expiresAt : null;
     store.update(id, {
       paymentId: payment.paymentId,
+      paymentAlias: payment.alias,
+      paymentCvu: payment.cvu,
+      paymentUrl: payment.paymentUrl,
+      qrData: payment.qrData,
       paymentStatus: payment.paymentStatus,
       expiresAt: providerExpiresAt ? Math.min(bid.expiresAt, providerExpiresAt) : bid.expiresAt,
     });

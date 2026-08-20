@@ -21,6 +21,7 @@ Ranking argentino de sitios y perfiles de X/Twitter. Una persona ingresa una URL
 | Base de datos | ⏳ Pendiente | Adaptador para Supabase o InstantDB todavía no elegido. |
 | Autenticación de usuarios | ⏳ Pendiente | No es necesaria para el MVP de puja rápida, pero será necesaria para administración y disputas. |
 | Visitas últimas 24 hs | 🧪 Mock temporal | El backend cuenta visitantes únicos aproximados en memoria y expone `visits24h`; falta persistir eventos/agregados en DB. |
+| Generador de datos mock | 🧪 Temporal | Botón local que reemplaza el store en memoria con 34 entradas para probar ranking y paginación; eliminar antes de producción. |
 
 ## Flujos funcionales
 
@@ -141,6 +142,41 @@ Para el contador “visitas en las últimas 24 hs”:
 
 La consulta debe contar visitantes únicos cuya visita esté dentro de las últimas 24 horas. El MVP ya expone esta métrica como `visits24h`, pero sólo en memoria; al migrar a DB se debe agregar retención/limpieza de eventos y un índice por `visited_at`.
 
+### Registro compatible con el ejemplo de la competencia
+
+La entidad de ranking usa nombres equivalentes al ejemplo recibido, pero conserva montos separados por moneda y los identificadores de Talo:
+
+```json
+{
+  "id": "uuid",
+  "identityType": "website",
+  "sourceUrl": "https://ejemplo.com/",
+  "displayName": "Ejemplo.com",
+  "imageUrl": "https://ejemplo.com/favicon.png",
+  "description": "Descripción obtenida del sitio",
+  "amountUsd": 4,
+  "amountUsdCents": 400,
+  "amountArs": 6335,
+  "usdArsRate": 1583.67,
+  "paymentProvider": "talo",
+  "paymentId": "talo-payment-id",
+  "paymentAlias": "primerea.ar.talo",
+  "paymentCvu": "0000000000000000000000",
+  "paymentUrl": null,
+  "qrData": "...",
+  "externalId": "uuid",
+  "paymentStatus": "SUCCESS",
+  "status": "confirmed",
+  "takeoverStartedAt": null,
+  "positionAtPayment": 1,
+  "createdAt": "2026-08-20T07:24:10.218Z",
+  "confirmedAt": "2026-08-20T07:24:15.218Z",
+  "expiresAt": "2026-08-20T07:39:10.218Z"
+}
+```
+
+`amountUsd` es el valor de ranking en dólares enteros; `amountArs` es el monto exacto enviado a Talo. `amountUsdCents` queda disponible para una columna monetaria de DB compatible con servicios que prefieren importes en centavos.
+
 ## Integraciones
 
 ### Talo Pay — ✅ Código integrado / producción pendiente
@@ -225,6 +261,10 @@ Consulta estado de pago, tiempo restante, posición proyectada, si la puja fue s
 ### `POST /api/webhooks/talo`
 
 Recibe eventos de Talo. Si existe `TALO_WEBHOOK_SECRET`, valida HMAC antes de consultar el pago real en Talo.
+
+### `POST /api/mock/seed` — sólo mock
+
+Disponible únicamente con `TALO_MOCK=1`. Vacía las pujas temporales, genera 34 entradas confirmadas y simula 4.044 visitantes en las últimas 24 horas, con metadata, montos, timestamps y avatars para probar la UI, el footer y las 25 entradas por página. Es una herramienta temporal y debe eliminarse antes de conectar producción.
 
 ## Seguridad implementada
 
