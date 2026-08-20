@@ -108,7 +108,25 @@ function websiteFaviconUrl(rawUrl) {
 function normalizeXProfileImageUrl(rawUrl) {
   const imageUrl = validHttpUrl(rawUrl || '');
   if (!imageUrl) return null;
-  return imageUrl.replace(/_(?:normal|bigger|mini|200x200)(\.[a-z\d]+)$/i, '_400x400$1');
+  const url = new URL(imageUrl);
+  url.pathname = url.pathname.replace(/_(?:normal|bigger|mini|200x200)(\.[a-z\d]+)$/i, '_400x400$1');
+  if (url.hostname.toLowerCase() === 'pbs.twimg.com' && url.searchParams.has('name')) {
+    url.searchParams.set('name', 'large');
+  }
+  return url.href;
+}
+
+function xAvatarFallbackUrl(handle) {
+  const normalizedHandle = String(handle || '').replace(/^@/, '').trim();
+  return `https://unavatar.io/x/${encodeURIComponent(normalizedHandle)}`;
+}
+
+function safeXImageUrl(rawUrl, handle) {
+  const imageUrl = normalizeXProfileImageUrl(rawUrl);
+  if (!imageUrl || /pbs\.twimg\.com\/(?:profile_banners|media|card_img)\//i.test(imageUrl)) {
+    return xAvatarFallbackUrl(handle);
+  }
+  return imageUrl;
 }
 
 function handleFromTarget(target) {
@@ -135,7 +153,10 @@ function targetFallbackMetadata(normalizedTarget) {
     title: normalizedTarget.label,
     description:
       normalizedTarget.type === 'x' ? `Perfil de ${normalizedTarget.label}` : `Sitio web: ${normalizedTarget.label}`,
-    imageUrl: normalizedTarget.type === 'website' ? websiteFaviconUrl(normalizedTarget.url) : null,
+    imageUrl:
+      normalizedTarget.type === 'website'
+        ? websiteFaviconUrl(normalizedTarget.url)
+        : xAvatarFallbackUrl(normalizedTarget.handle),
     url: normalizedTarget.url,
   };
 }
@@ -295,7 +316,7 @@ async function fetchXProfile(handle) {
     return {
       title: metadataText(user.name || `@${user.username || handle}`, 120),
       description: metadataText(user.description || `Perfil de @${user.username || handle}`, 240),
-      imageUrl: normalizeXProfileImageUrl(user.profile_image_url),
+      imageUrl: safeXImageUrl(user.profile_image_url, user.username || handle),
       url: `https://x.com/${user.username || handle}`,
     };
   } finally {
@@ -314,7 +335,10 @@ async function resolveTargetMetadataUncached(normalizedTarget) {
     const page = await fetchPublicHtml(normalizedTarget.url);
     const metadata = { ...fallback, ...extractPageMetadata(page.html, page.url, fallback) };
     if (normalizedTarget.type === 'website') metadata.imageUrl = websiteFaviconUrl(metadata.url) || fallback.imageUrl;
-    if (normalizedTarget.type === 'x') metadata.imageUrl = normalizeXProfileImageUrl(metadata.imageUrl);
+    // Nunca usar og:image/twitter:image de x.com como avatar: normalmente es
+    // la portada del perfil. Si X API no respondió, conservar el fallback por
+    // handle en lugar de almacenar una imagen editorial de la página.
+    if (normalizedTarget.type === 'x') metadata.imageUrl = fallback.imageUrl;
     return metadata;
   } catch (error) {
     console.warn(`No se pudo obtener metadata de ${normalizedTarget.url}: ${error.message}`);
@@ -407,7 +431,7 @@ async function confirmBid(bid) {
     description: bid.description,
     name: bid.displayName,
     type: bid.type,
-    imageUrl: bid.imageUrl,
+    imageUrl: bid.type === 'x' ? safeXImageUrl(bid.imageUrl, bid.handle || bid.displayName) : bid.imageUrl,
     sourceUrl: bid.sourceUrl,
   };
   const savedBid = await store.insert(confirmedBid);

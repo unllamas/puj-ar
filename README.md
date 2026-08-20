@@ -13,7 +13,7 @@ Ranking argentino de sitios y perfiles de X/Twitter. Una persona ingresa una URL
 | Persistencia | ✅ InstantDB integrado | Backend con `@instantdb/admin`; schema y permisos publicados en el app configurado. Las credenciales viven sólo en `.env`. |
 | Normalización de URL/handle | ✅ Integrado | Acepta `@handle`, URLs con protocolo, `www.` y dominios sin protocolo. |
 | Metadata de sitios | ✅ Integrado | Lee Open Graph, Twitter Cards, `<title>`, descripción y canonical server-side. |
-| Metadata oficial de X | 🟡 Preparado | Usa X API si se configura `X_BEARER_TOKEN`; sin token intenta metadata pública de X. |
+| Metadata oficial de X | 🟡 Preparado | Usa X API si se configura `X_BEARER_TOKEN`; sin token conserva nombre/descripción y usa un avatar por handle, nunca la portada de `og:image`. |
 | Monto de puja | ✅ Integrado | La oferta se expresa directamente en ARS y aumenta o disminuye de a $1.000. |
 | Creación de pagos | ✅ Talo sandbox/production | `TALO_ENVIRONMENT=sandbox` o `production` selecciona el endpoint de Talo. |
 | Verificación real de pagos | ✅ Integrada | Webhook + consulta autenticada a Talo; requiere credenciales y URL HTTPS pública. |
@@ -107,7 +107,8 @@ El título visible y persistido es siempre el dominio normalizado, por ejemplo `
 
 ### X/Twitter
 
-- Con `X_BEARER_TOKEN`, se consulta X API para obtener nombre, username, descripción, foto y URL del perfil.
+- Con `X_BEARER_TOKEN`, se consulta X API para obtener nombre, username, descripción, foto y URL del perfil. La API entrega la foto mediante `profile_image_url`.
+- Si X API no está disponible, se evita `og:image` de `x.com` porque puede ser la portada; se usa `https://unavatar.io/x/<handle>` como fallback de avatar.
 - Sin token, se intenta leer la metadata pública de `x.com`.
 - Si el proveedor bloquea la consulta o no publica metadata, se utiliza un fallback generado por el backend (`@handle` y descripción básica). No se permite editarlo desde el cliente.
 - La integración oficial requiere credenciales y un plan habilitado en X API; X documenta actualmente acceso con pricing pay-per-use en su [Developer Platform](https://docs.x.com/).

@@ -41,6 +41,20 @@ function bidFields(bid) {
   return fields;
 }
 
+function xAvatarFallbackUrl(name) {
+  const handle = String(name || '').replace(/^@/, '').trim();
+  return /^[A-Za-z0-9_]{1,15}$/.test(handle) ? `https://unavatar.io/x/${encodeURIComponent(handle)}` : null;
+}
+
+function normalizeStoredImage(record) {
+  const imageUrl = record.imageUrl || null;
+  if (record.type !== 'x' || !imageUrl) return imageUrl;
+  if (/pbs\.twimg\.com\/(?:profile_banners|media|card_img)\//i.test(imageUrl)) {
+    return xAvatarFallbackUrl(record.name);
+  }
+  return imageUrl;
+}
+
 function hydrateBid(record) {
   if (!record) return null;
   return {
@@ -50,7 +64,7 @@ function hydrateBid(record) {
     description: record.description,
     name: record.name,
     type: record.type,
-    imageUrl: record.imageUrl || null,
+    imageUrl: normalizeStoredImage(record),
     sourceUrl: record.sourceUrl,
   };
 }
