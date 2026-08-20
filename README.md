@@ -10,16 +10,16 @@ Ranking argentino de sitios y perfiles de X/Twitter. Una persona ingresa una URL
 | Ranking | ✅ Integrado | Ordena por monto confirmado en USD; las pujas pendientes no ocupan lugar. |
 | Oferta mínima | ✅ Integrado | Entrada general desde US$1. Para ser #1: último #1 confirmado + US$1. |
 | Paginación | ✅ Integrado | 25 registros por página. |
-| Persistencia | ⏳ Pendiente | `Map` temporal en memoria; se reemplazará por Supabase o InstantDB. |
+| Persistencia | ✅ InstantDB integrado | Backend con `@instantdb/admin`; schema y permisos publicados en el app configurado. Las credenciales viven sólo en `.env`. |
 | Normalización de URL/handle | ✅ Integrado | Acepta `@handle`, URLs con protocolo, `www.` y dominios sin protocolo. |
 | Metadata de sitios | ✅ Integrado | Lee Open Graph, Twitter Cards, `<title>`, descripción y canonical server-side. |
 | Metadata oficial de X | 🟡 Preparado | Usa X API si se configura `X_BEARER_TOKEN`; sin token intenta metadata pública de X. |
 | Conversión USD/ARS | ✅ Integrado | Yadio consulta la cotización USD/ARS y guarda la tasa usada en cada puja. |
 | Creación de pagos | ✅ Integrado | Talo Pay con transferencia en ARS. |
 | Verificación real de pagos | 🟡 Preparado | Webhook + consulta autenticada a Talo; requiere credenciales y URL HTTPS pública. |
-| Base de datos | ⏳ Pendiente | Adaptador para Supabase o InstantDB todavía no elegido. |
+| Base de datos | 🟡 Integración lista | `targets`, `bids`, `leaderboardEntries` y `visits` definidos; el ranking público se sirve con una proyección segura. |
 | Autenticación de usuarios | ⏳ Pendiente | No es necesaria para el MVP de puja rápida, pero será necesaria para administración y disputas. |
-| Visitas últimas 24 hs | 🧪 Temporal | El backend cuenta visitantes únicos aproximados en memoria y expone `visits24h`; falta persistir eventos/agregados en DB. |
+| Visitas últimas 24 hs | ✅ InstantDB | Guarda un hash anónimo por visitante y ventana móvil de 24 hs; el hash crudo no es público. |
 
 ## Flujos funcionales
 
@@ -96,13 +96,14 @@ La ficha se resuelve en el backend antes de crear el pago y no se puede personal
 
 ### Sitios web
 
-Se intentan obtener, en este orden:
+Se intentan obtener para enriquecer la ficha, aunque el título HTML no se usa como nombre del ranking:
 
-1. `og:title` o `twitter:title`.
-2. `og:description`, `twitter:description` o `<meta name="description">`.
-3. `og:image` o `twitter:image`.
-4. `<title>` como respaldo para el nombre.
-5. URL canonical para detectar el destino principal.
+1. `og:description`, `twitter:description` o `<meta name="description">`.
+2. `og:image` o `twitter:image`.
+3. URL canonical para detectar el destino principal.
+4. `og:title`, `twitter:title` o `<title>` sólo como metadata transitoria.
+
+El título visible y persistido es siempre el dominio normalizado, por ejemplo `ejemplo.com`.
 
 ### X/Twitter
 
@@ -111,38 +112,48 @@ Se intentan obtener, en este orden:
 - Si el proveedor bloquea la consulta o no publica metadata, se utiliza un fallback generado por el backend (`@handle` y descripción básica). No se permite editarlo desde el cliente.
 - La integración oficial requiere credenciales y un plan habilitado en X API; X documenta actualmente acceso con pricing pay-per-use en su [Developer Platform](https://docs.x.com/).
 
-## Información a persistir en la base de datos
+## Modelo de datos de InstantDB
 
-Cuando se elija Supabase o InstantDB, la persistencia debería separar la entidad de la puja de la métrica de visitas:
+El esquema está en [`instant.schema.ts`](./instant.schema.ts) y se publica con `npx instant-cli@latest push schema`. Se separan los datos visibles del ranking de los datos sensibles de pagos y visitas.
 
 ### `bids`
 
-Una fila por intento de reclamo/pago, con al menos:
+Una fila por intento de reclamo/pago, escrita sólo por el backend:
 
-- `id`, `status`, `payment_status`, `payment_id` y `external_id`.
-- `target_type`: `web` o `x`.
-- `target_url`: URL normalizada que se muestra y abre desde el leaderboard.
-- `x_handle`: handle normalizado cuando el destino es X/Twitter.
-- `title`, `description`, `image_url`: metadata obtenida server-side.
-- `amount_usd`: oferta usada para ordenar el ranking.
-- `amount_ars`: monto exacto calculado y enviado a Talo.
-- `usd_ars_rate`: cotización usada para esa orden.
-- `position_at_payment`, `created_at`, `confirmed_at` y `expires_at`.
+- `bidKey`, `status`, `paymentStatus`, `paymentId` y `externalId`.
+- `identityType`, `sourceUrl`, `handle`, `displayName`, `description` e `imageUrl`.
+- `amountUsd` y `amountUsdCents`: la oferta usada para ordenar el ranking.
+- `usdArsRate`: cotización usada para reconstruir el importe de verificación.
+- `positionAtPayment`, `createdAt`, `confirmedAt`, `expiresAt` y `visits24hAtPayment`.
+- Datos de Talo (`paymentAlias`, `paymentCvu`, `paymentUrl`, `qrData`) sólo en el backend.
 
-### `visitor_events` o agregado equivalente
+No se guarda `amountArs`: se calcula al crear el pago y se reconstruye como `round(amountUsd * usdArsRate)` para validar el importe exacto de Talo. Tampoco se guarda el título HTML del sitio: `displayName` es siempre `@handle` para X o el dominio (`dominio.com`) para websites.
 
-Para el contador “visitas en las últimas 24 hs”:
+### `targets`
 
-- `visitor_hash`: hash irreversible de la visita; no guardar IP cruda.
-- `visited_at`: timestamp de la visita.
+Perfil normalizado de X o website, deduplicado por `targetKey`:
+
+- `identityType`, `handle`, `sourceUrl` y `displayName`.
+- `description`, `imageUrl`, `createdAt` y `updatedAt`.
+- Para websites, `imageUrl` es el favicon de Google S2; para X, la foto de perfil devuelta por X.
+
+### `leaderboardEntries`
+
+Proyección pública y de sólo lectura que contiene únicamente los campos necesarios para el ranking: `displayName`, URL, descripción, imagen, oferta en USD, posición, visitas capturadas al pagar y `confirmedAt`. El navegador la suscribe con el cliente vanilla de InstantDB para refrescar el board.
+
+### `visits`
+
+Una fila por visitante anónimo aproximado:
+
+- `visitorKey`: hash irreversible; no se guarda la IP cruda.
+- `lastSeenAt`: timestamp indexado.
 - `path`: por ahora `/`.
-- `day_bucket`: fecha UTC para rotar el salt.
 
-La consulta debe contar visitantes únicos cuya visita esté dentro de las últimas 24 horas. El MVP ya expone esta métrica como `visits24h`, pero sólo en memoria; al migrar a DB se debe agregar retención/limpieza de eventos y un índice por `visited_at`.
+La consulta cuenta filas con `lastSeenAt` dentro de las últimas 24 horas y limpia las vencidas. `visits` es privado; sólo se publica el agregado `visits24h` mediante `/api/leaderboard`.
 
 ### Registro compatible con el ejemplo de la competencia
 
-La entidad de ranking usa nombres equivalentes al ejemplo recibido, pero conserva montos separados por moneda y los identificadores de Talo:
+La entidad de ranking usa nombres equivalentes al ejemplo recibido, conserva la oferta en USD y la tasa usada para la conversión, junto con los identificadores de Talo:
 
 ```json
 {
@@ -154,7 +165,6 @@ La entidad de ranking usa nombres equivalentes al ejemplo recibido, pero conserv
   "description": "Descripción obtenida del sitio",
   "amountUsd": 4,
   "amountUsdCents": 400,
-  "amountArs": 6335,
   "usdArsRate": 1583.67,
   "paymentProvider": "talo",
   "paymentId": "talo-payment-id",
@@ -173,7 +183,7 @@ La entidad de ranking usa nombres equivalentes al ejemplo recibido, pero conserv
 }
 ```
 
-`amountUsd` es el valor de ranking en dólares enteros; `amountArs` es el monto exacto enviado a Talo. `amountUsdCents` queda disponible para una columna monetaria de DB compatible con servicios que prefieren importes en centavos.
+`amountUsd` es el valor de ranking en dólares enteros. `amountUsdCents` queda disponible para una columna monetaria compatible con servicios que prefieren importes en centavos. El importe ARS exacto no se persiste.
 
 ## Integraciones
 
@@ -208,17 +218,23 @@ Usa `result` como cotización ARS por USD, mantiene un cache corto y guarda la t
 
 La consulta prevista es el endpoint de usuarios por username con los campos de perfil. X requiere credenciales, autenticación y un plan habilitado para usar sus endpoints; por eso la integración es opcional hasta configurar `X_BEARER_TOKEN`.
 
-### Supabase / InstantDB — ⏳ Pendiente
+### InstantDB — ✅ Integrado
 
-El proyecto tiene un contrato de store aislado en `server.js`. Actualmente usa un `Map` en memoria para no bloquear el MVP mientras se decide la base de datos.
+El backend usa [`@instantdb/admin`](https://www.instantdb.com/docs/backend) desde `instant-db.js`; ya no depende de un `Map` en memoria. El frontend carga [`@instantdb/core`](https://www.instantdb.com/docs/start-vanilla) como ESM y se suscribe a `leaderboardEntries` para refrescar el ranking después de una confirmación.
 
-Al integrar persistencia se deben conservar, como mínimo:
+Los permisos de [`instant.perms.ts`](./instant.perms.ts) dejan públicos sólo `targets` y `leaderboardEntries` en modo lectura. `bids` y `visits` quedan disponibles únicamente para el servidor con `INSTANT_APP_ADMIN_TOKEN`, porque contienen datos de pagos y hashes de visitantes.
 
-- Puja y estado de pago.
-- `amountUsd`, `amountArs` y `usdArsRate`.
-- Posición al momento de confirmación.
-- URL/handle, título, descripción e imagen obtenidos.
-- `paymentId`, `externalId`, timestamps y vencimiento.
+Para conectar otro app o preparar un entorno nuevo:
+
+```bash
+pnpm install
+npx instant-cli@latest login
+npx instant-cli@latest init --app <APP_ID>
+pnpm instant:push:schema
+pnpm instant:push:perms
+```
+
+Luego completar `INSTANT_APP_ID` e `INSTANT_APP_ADMIN_TOKEN` en `.env`. El `appId` sí se entrega al navegador mediante `GET /api/config`; el admin token nunca sale del backend.
 
 ### CDN visual — ✅ Integrado
 
@@ -296,17 +312,20 @@ TRUST_PROXY=0
 
 PAYMENT_TTL_MINUTES=15
 PORT=3000
+
+INSTANT_APP_ID=
+INSTANT_APP_ADMIN_TOKEN=
 ```
 
 ## Desarrollo local
 
 ```bash
-npm install
+pnpm install
 cp .env.example .env
-npm run dev
+pnpm dev
 ```
 
-La persistencia actual es temporal y se reinicia al apagar el proceso. Antes de producción se debe conectar el adaptador de base de datos elegido.
+Con `INSTANT_APP_ID` e `INSTANT_APP_ADMIN_TOKEN` completos, el servidor persiste pujas, perfiles/websites y visitas en InstantDB. Sin esas variables, la API de ranking responde `503` para evitar volver silenciosamente a datos temporales.
 
 ## Roadmap
 
@@ -315,8 +334,9 @@ La persistencia actual es temporal y se reinicia al apagar el proceso. Antes de 
 - [ ] Configurar Talo sandbox y validar creación de pagos.
 - [ ] Exponer `PUBLIC_URL` HTTPS y probar webhook real.
 - [ ] Definir política para pagos vencidos, duplicados, underpaid y overpaid.
-- [ ] Elegir Supabase o InstantDB y reemplazar el store en memoria.
-- [ ] Persistir `bids` y `visitor_events`/agregados de visitas de 24 horas.
+- [x] Elegir InstantDB y reemplazar el store en memoria.
+- [x] Persistir `bids`, `targets` y visitas únicas de 24 horas.
+- [x] Crear/configurar el app InstantDB, cargar credenciales y ejecutar `push schema` / `push perms`.
 - [ ] Incorporar idempotencia persistente para webhooks y creación de pagos.
 - [ ] Registrar auditoría de cambios de posición y cotización usada.
 
@@ -326,7 +346,7 @@ La persistencia actual es temporal y se reinicia al apagar el proceso. Antes de 
 - [ ] Agregar cache persistente de metadata con fecha de actualización.
 - [ ] Definir qué hacer si un sitio no publica Open Graph o cambia su metadata después del pago.
 - [ ] Incorporar dashboard administrativo para revisar pagos y pujas.
-- [ ] Persistir y consultar métricas reales de visitantes de las últimas 24 horas.
+- [x] Persistir y consultar métricas reales de visitantes de las últimas 24 horas.
 
 ### P2 — Producto
 
@@ -341,7 +361,11 @@ La persistencia actual es temporal y se reinicia al apagar el proceso. Antes de 
 ```text
 .
 ├── public/
-│   └── index.html       # UI, ranking, paginación y modales
+│   ├── index.html       # UI, ranking, paginación y modales
+│   └── instant-client.js # Cliente público vanilla + suscripción del ranking
+├── instant.schema.ts    # Schema de targets, bids, leaderboard y visits
+├── instant.perms.ts     # Lectura pública segura; escrituras sólo backend
+├── instant-db.js        # Adaptadores del Admin SDK
 ├── server.js            # API, lógica de ranking, metadata, Yadio y Talo
 ├── .env.example         # Configuración documentada
 ├── package.json

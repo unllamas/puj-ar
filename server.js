@@ -5,6 +5,15 @@ const dns = require('dns').promises;
 const express = require('express');
 const net = require('net');
 const path = require('path');
+const {
+  appId: INSTANT_APP_ID,
+  bidsStore,
+  instantConfigError,
+  isInstantConfigured,
+  leaderboardStore,
+  targetsStore,
+  visitsStore,
+} = require('./instant-db');
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
@@ -25,38 +34,56 @@ const TRUST_PROXY = process.env.TRUST_PROXY === '1';
 
 let yadioRateCache = { rate: null, fetchedAt: 0 };
 
-/* Persistencia temporal en memoria; se reemplazará por el adaptador de DB elegido. */
-const bids = new Map();
-const recentVisitors = new Map();
-const store = {
-  list: () => [...bids.values()],
-  get: (id) => bids.get(id),
-  insert: (bid) => bids.set(bid.id, bid),
-  update: (id, changes) => {
-    const bid = bids.get(id);
-    if (!bid) return null;
-    Object.assign(bid, changes);
-    return bid;
+const store = bidsStore;
+
+/* Visitantes anónimos persistidos en InstantDB; la API sólo expone el agregado. */
+const metrics = {
+  recordVisitor: (visitorKey, visitedAt, requestPath) => visitsStore.upsert(visitorKey, visitedAt, requestPath),
+  prune: async () => {
+    const cutoff = Date.now() - VISIT_WINDOW_MS;
+    const visitors = await visitsStore.list();
+    await Promise.all(
+      visitors
+        .filter((visitor) => Number(visitor.lastSeenAt) < cutoff)
+        .map((visitor) => visitsStore.remove(visitor.visitorKey)),
+    );
   },
-  remove: (id) => bids.delete(id),
-  clear: () => bids.clear(),
+  visitors24h: async () => {
+    await metrics.prune();
+    const cutoff = Date.now() - VISIT_WINDOW_MS;
+    const visitors = await visitsStore.list();
+    return visitors.filter((visitor) => Number(visitor.lastSeenAt) >= cutoff).length;
+  },
 };
 
-/* Métrica temporal de visitantes únicos aproximados. */
-const metrics = {
-  recordVisitor: (visitorKey, visitedAt) => recentVisitors.set(visitorKey, visitedAt),
-  prune: () => {
-    const cutoff = Date.now() - VISIT_WINDOW_MS;
-    for (const [key, visitedAt] of recentVisitors) {
-      if (visitedAt < cutoff) recentVisitors.delete(key);
-    }
-  },
-  visitors24h: () => {
-    metrics.prune();
-    return recentVisitors.size;
-  },
-  clear: () => recentVisitors.clear(),
-};
+function ensureInstantConfigured() {
+  if (!isInstantConfigured()) {
+    throw instantConfigError();
+  }
+}
+
+function targetKey(normalizedTarget) {
+  if (normalizedTarget.type === 'x') return `x:${normalizedTarget.handle.toLowerCase()}`;
+  return `website:${normalizedTarget.url.toLowerCase()}`;
+}
+
+async function recordPageVisit(req) {
+  if (req.method !== 'GET' || req.path !== '/' || /bot|crawler|spider|headless/i.test(req.get('user-agent') || '')) return;
+  ensureInstantConfigured();
+  const now = Date.now();
+  const day = new Date(now).toISOString().slice(0, 10);
+  const source = `${day}:${VISITOR_HASH_SALT}:${req.ip}:${req.get('user-agent') || 'unknown'}`;
+  const visitorKey = crypto.createHash('sha256').update(source).digest('hex');
+  await metrics.recordVisitor(visitorKey, now, req.path);
+}
+
+/* El tracking no bloquea la respuesta HTML; los errores quedan visibles en logs. */
+app.use((req, res, next) => {
+  recordPageVisit(req).catch((error) => {
+    if (error.message !== instantConfigError().message) console.warn(`No se pudo guardar la visita: ${error.message}`);
+  });
+  next();
+});
 
 /* ============================================================
    SEGURIDAD Y VALIDACIÓN
@@ -69,21 +96,6 @@ app.use((req, res, next) => {
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'no-referrer');
   if (req.path.startsWith('/api/')) res.setHeader('Cache-Control', 'no-store');
-  next();
-});
-
-function recordPageVisit(req) {
-  if (req.method !== 'GET' || req.path !== '/' || /bot|crawler|spider|headless/i.test(req.get('user-agent') || '')) return;
-  const now = Date.now();
-  const day = new Date(now).toISOString().slice(0, 10);
-  const source = `${day}:${VISITOR_HASH_SALT}:${req.ip}:${req.get('user-agent') || 'unknown'}`;
-  const visitorKey = crypto.createHash('sha256').update(source).digest('hex');
-  metrics.recordVisitor(visitorKey, now);
-  metrics.prune();
-}
-
-app.use((req, res, next) => {
-  recordPageVisit(req);
   next();
 });
 
@@ -373,28 +385,27 @@ function normalizeTarget(rawTarget) {
   }
 }
 
-function getConfirmedBids() {
-  return store
-    .list()
+async function getConfirmedBids() {
+  return (await store.list())
     .filter((bid) => bid.status === 'confirmed')
     .sort((a, b) => b.amountUsd - a.amountUsd || a.confirmedAt - b.confirmedAt);
 }
 
 // La posición se proyecta sólo contra pagos confirmados: una orden pendiente
 // no ocupa un puesto hasta que Talo confirma el pago.
-function projectedPosition(amountUsd) {
-  return 1 + getConfirmedBids().filter((bid) => bid.amountUsd >= amountUsd).length;
+async function projectedPosition(amountUsd) {
+  return 1 + (await getConfirmedBids()).filter((bid) => bid.amountUsd >= amountUsd).length;
 }
 
-function currentPosition(bid) {
+async function currentPosition(bid) {
   if (bid.status === 'confirmed') {
-    return getConfirmedBids().findIndex((entry) => entry.id === bid.id) + 1;
+    return (await getConfirmedBids()).findIndex((entry) => entry.id === bid.id) + 1;
   }
   return projectedPosition(bid.amountUsd);
 }
 
-function minimumTopBidUsd() {
-  const topAmountUsd = getConfirmedBids()[0]?.amountUsd || 0;
+async function minimumTopBidUsd() {
+  const topAmountUsd = (await getConfirmedBids())[0]?.amountUsd || 0;
   return Math.max(MIN_BID_USD, topAmountUsd + BID_INCREMENT_USD);
 }
 
@@ -421,20 +432,26 @@ async function getUsdArsRate() {
   }
 }
 
-function confirmBid(bid) {
-  if (bid.status === 'confirmed') return;
-  bid.status = 'confirmed';
-  bid.paymentStatus = 'SUCCESS';
-  bid.confirmedAt = Date.now();
-  bid.positionAtPayment = currentPosition(bid);
-  bid.position = bid.positionAtPayment;
+async function confirmBid(bid) {
+  if (bid.status === 'confirmed') return bid;
+  const confirmedAt = Date.now();
+  const positionAtPayment = await projectedPosition(bid.amountUsd);
+  const updated = await store.update(bid.id, {
+    status: 'confirmed',
+    paymentStatus: 'SUCCESS',
+    confirmedAt,
+    positionAtPayment,
+    position: positionAtPayment,
+  });
+  if (updated) await leaderboardStore.upsert(updated);
+  return updated;
 }
 
-function expireOldBids() {
+async function expireOldBids() {
   const now = Date.now();
-  for (const bid of store.list()) {
+  for (const bid of await store.list()) {
     if (bid.status === 'pending' && now > bid.expiresAt) {
-      store.update(bid.id, { status: 'expired', paymentStatus: 'EXPIRED' });
+      await store.update(bid.id, { status: 'expired', paymentStatus: 'EXPIRED' });
     }
   }
 }
@@ -531,7 +548,7 @@ app.post('/api/webhooks/talo', express.raw({ type: '*/*', limit: '100kb' }), asy
     const externalId = event.externalId || event.data?.external_id || event.external_id;
     if (!paymentId && !externalId) return res.status(400).json({ error: 'Webhook sin identificador.' });
 
-    const bid = store.list().find((entry) => entry.paymentId === paymentId || entry.id === externalId);
+    const bid = (await store.list()).find((entry) => entry.paymentId === paymentId || entry.id === externalId);
     // Responder 200 para eventos que no pertenecen a esta instancia: evita
     // reintentos infinitos y no revela información de nuestras órdenes.
     if (!bid) return res.json({ ok: true });
@@ -545,9 +562,9 @@ app.post('/api/webhooks/talo', express.raw({ type: '*/*', limit: '100kb' }), asy
       return res.status(400).json({ error: 'Pago no coincide con la orden.' });
     }
     if (bid.status === 'pending' && paymentIsConfirmed(verified, bid)) {
-      confirmBid(bid);
+      await confirmBid(bid);
     } else if (['EXPIRED', 'UNDERPAID', 'OVERPAID'].includes(verified.paymentStatus)) {
-      store.update(bid.id, { paymentStatus: verified.paymentStatus });
+      await store.update(bid.id, { paymentStatus: verified.paymentStatus });
     }
 
     return res.json({ ok: true });
@@ -564,11 +581,16 @@ app.use(express.static(path.join(__dirname, 'public')));
    API
    ============================================================ */
 
+app.get('/api/config', (req, res) => {
+  res.json({ instantAppId: INSTANT_APP_ID || null });
+});
+
 app.get('/api/leaderboard', async (req, res) => {
   try {
+    ensureInstantConfigured();
     const usdArsRate = await getUsdArsRate();
-    expireOldBids();
-    const allEntries = getConfirmedBids();
+    await expireOldBids();
+    const allEntries = await getConfirmedBids();
     const requestedPage = Number.parseInt(req.query.page, 10);
     const page = Number.isInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
     const total = allEntries.length;
@@ -580,27 +602,26 @@ app.get('/api/leaderboard', async (req, res) => {
     const topAmountUsd = allEntries[0]?.amountUsd || 0;
     res.json({
       minBidUsd: MIN_BID_USD,
-      minimumTopBidUsd: minimumTopBidUsd(),
+      minimumTopBidUsd: await minimumTopBidUsd(),
       topAmountUsd,
       usdArsRate,
-      visits24h: metrics.visitors24h(),
+      visits24h: await metrics.visitors24h(),
       page: safePage,
       pageSize: PAGE_SIZE,
       total,
       totalPages,
-      projectedPosition: Number.isFinite(requestedAmountUsd) ? projectedPosition(requestedAmountUsd) : null,
+      projectedPosition: Number.isFinite(requestedAmountUsd) ? await projectedPosition(requestedAmountUsd) : null,
       entries: entries.map((bid, index) => ({
         position: pageStart + index + 1,
         identityType: bid.identityType || bid.type,
         sourceUrl: bid.sourceUrl || bid.url,
         displayName: bid.displayName || bid.title,
-        title: bid.title,
+        title: bid.displayName || bid.title,
         description: bid.description,
-        url: bid.url,
+        url: bid.sourceUrl || bid.url,
         imageUrl: bid.imageUrl,
         amountUsd: bid.amountUsd,
         amountUsdCents: bid.amountUsdCents || bid.amountUsd * 100,
-        amountArs: bid.amountArs,
         positionAtPayment: bid.positionAtPayment,
         confirmedAt: bid.confirmedAt,
         type: bid.type,
@@ -608,15 +629,20 @@ app.get('/api/leaderboard', async (req, res) => {
       })),
     });
   } catch (error) {
-    console.error('Error obteniendo cotización Yadio:', error.message);
-    return res.status(502).json({ error: 'No pudimos obtener la cotización USD/ARS.' });
+    console.error('Error obteniendo leaderboard:', error.message);
+    if (error.message.includes('InstantDB no está configurado')) {
+      return res.status(503).json({ error: error.message });
+    }
+    return res.status(502).json({ error: 'No pudimos cargar el ranking.' });
   }
 });
 
 app.post('/api/bids', rateLimit(5, 60_000), async (req, res) => {
   let bid;
+  let paymentCreated = false;
   try {
-    expireOldBids();
+    ensureInstantConfigured();
+    await expireOldBids();
     const { target, amountUsd: rawAmountUsd, amount } = req.body || {};
     const normalizedTarget = normalizeTarget(target);
     const amountUsd = Math.floor(Number(rawAmountUsd ?? amount));
@@ -633,13 +659,17 @@ app.post('/api/bids', rateLimit(5, 60_000), async (req, res) => {
     const metadata = await resolveTargetMetadata(normalizedTarget);
     const usdArsRate = await getUsdArsRate();
     const amountArs = Math.max(1, Math.round(amountUsd * usdArsRate));
+    const displayName = normalizedTarget.label;
+    const normalizedTargetKey = targetKey(normalizedTarget);
+    const visits24hAtPayment = await metrics.visitors24h();
 
     const id = crypto.randomUUID();
     bid = {
       id,
+      targetKey: normalizedTargetKey,
       identityType: normalizedTarget.type,
       sourceUrl: metadata.url,
-      displayName: metadata.title,
+      displayName,
       imageUrl: metadata.imageUrl,
       amountUsdCents: amountUsd * 100,
       paymentProvider: 'talo',
@@ -651,7 +681,7 @@ app.post('/api/bids', rateLimit(5, 60_000), async (req, res) => {
       qrData: null,
       type: normalizedTarget.type,
       handle: normalizedTarget.handle,
-      title: metadata.title,
+      title: displayName,
       description: metadata.description,
       url: metadata.url,
       amountUsd,
@@ -662,17 +692,19 @@ app.post('/api/bids', rateLimit(5, 60_000), async (req, res) => {
       createdAt: Date.now(),
       expiresAt: Date.now() + TTL_MS,
       paymentId: null,
-      initialProjectedPosition: projectedPosition(amountUsd),
+      initialProjectedPosition: await projectedPosition(amountUsd),
+      visits24hAtPayment,
     };
-    store.insert(bid);
+    await store.insert(bid);
 
     const payment = await createTaloPayment({
       amountArs,
       externalId: id,
-      motive: `Puja ${metadata.title} - US$${amountUsd}`,
+      motive: `Puja ${displayName} - US$${amountUsd}`,
     });
+    paymentCreated = true;
     const providerExpiresAt = payment.expiresAt && payment.expiresAt > Date.now() ? payment.expiresAt : null;
-    store.update(id, {
+    const storedBid = await store.update(id, {
       paymentId: payment.paymentId,
       paymentAlias: payment.alias,
       paymentCvu: payment.cvu,
@@ -680,6 +712,17 @@ app.post('/api/bids', rateLimit(5, 60_000), async (req, res) => {
       qrData: payment.qrData,
       paymentStatus: payment.paymentStatus,
       expiresAt: providerExpiresAt ? Math.min(bid.expiresAt, providerExpiresAt) : bid.expiresAt,
+    });
+    await targetsStore.upsert({
+      targetKey: normalizedTargetKey,
+      identityType: normalizedTarget.type,
+      handle: normalizedTarget.handle,
+      sourceUrl: metadata.url,
+      displayName,
+      description: metadata.description,
+      imageUrl: metadata.imageUrl,
+      createdAt: bid.createdAt,
+      updatedAt: Date.now(),
     });
 
     return res.status(201).json({
@@ -691,13 +734,18 @@ app.post('/api/bids', rateLimit(5, 60_000), async (req, res) => {
       amountUsd,
       amountArs,
       usdArsRate,
-      expiresAt: store.get(id).expiresAt,
+      expiresAt: storedBid.expiresAt,
       projectedPosition: bid.initialProjectedPosition,
     });
   } catch (error) {
-    if (bid) store.remove(bid.id);
+    // Si Talo ya creó la orden, conservamos la puja pendiente para que el
+    // webhook pueda encontrarla por externalId aunque falle un write posterior.
+    if (bid && !paymentCreated) await store.remove(bid.id);
     if (error.message.includes('Pegá') || error.message.includes('URL')) {
       return res.status(400).json({ error: error.message });
+    }
+    if (error.message.includes('InstantDB no está configurado')) {
+      return res.status(503).json({ error: error.message });
     }
     console.error('Error creando puja/pago:', error.message);
     return res.status(502).json({ error: 'No pudimos generar el pago. Probá de nuevo.' });
@@ -705,20 +753,27 @@ app.post('/api/bids', rateLimit(5, 60_000), async (req, res) => {
 });
 
 app.get('/api/bids/:id/status', rateLimit(60, 60_000), async (req, res) => {
-  expireOldBids();
-  const bid = store.get(req.params.id);
-  if (!bid) return res.status(404).json({ error: 'No existe esa puja.' });
+  try {
+    ensureInstantConfigured();
+    await expireOldBids();
+    const bid = await store.get(req.params.id);
+    if (!bid) return res.status(404).json({ error: 'No existe esa puja.' });
 
-  const position = currentPosition(bid);
-  const topAmountUsd = getConfirmedBids()[0]?.amountUsd || 0;
-  return res.json({
-    status: bid.status,
-    paymentStatus: bid.paymentStatus,
-    secondsLeft: Math.max(0, Math.floor((bid.expiresAt - Date.now()) / 1000)),
-    projectedPosition: position,
-    outbid: bid.status === 'pending' && position > bid.initialProjectedPosition,
-    amountToBeatUsd: topAmountUsd + BID_INCREMENT_USD,
-  });
+    const position = await currentPosition(bid);
+    const topAmountUsd = (await getConfirmedBids())[0]?.amountUsd || 0;
+    return res.json({
+      status: bid.status,
+      paymentStatus: bid.paymentStatus,
+      secondsLeft: Math.max(0, Math.floor((bid.expiresAt - Date.now()) / 1000)),
+      projectedPosition: position,
+      outbid: bid.status === 'pending' && position > bid.initialProjectedPosition,
+      amountToBeatUsd: topAmountUsd + BID_INCREMENT_USD,
+    });
+  } catch (error) {
+    if (error.message.includes('InstantDB no está configurado')) return res.status(503).json({ error: error.message });
+    console.error('Error obteniendo estado de puja:', error.message);
+    return res.status(502).json({ error: 'No pudimos consultar el estado de la puja.' });
+  }
 });
 
 if (require.main === module) {

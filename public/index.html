@@ -7,6 +7,7 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://unpkg.com/lucide@latest"></script>
     <script src="https://cdn.jsdelivr.net/gh/davidshimjs/qrcodejs/qrcode.min.js"></script>
+    <script type="module" src="/instant-client.js"></script>
   </head>
   <body class="min-h-screen bg-[#fdfbf9] font-sans text-[#2d2a28] antialiased">
     <div class="min-h-screen overflow-hidden">
@@ -548,6 +549,8 @@
         hide('successModal');
         loadBoard();
       });
+
+      window.addEventListener('instant-leaderboard-change', () => loadBoard(currentPage));
 
       loadBoard();
       setInterval(loadBoard, 15000);
