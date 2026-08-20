@@ -344,11 +344,42 @@
             card.href = entry.url;
             card.target = '_blank';
             card.rel = 'noopener noreferrer nofollow';
-            card.className = 'flex items-center gap-3 border-b border-[#e9e3df] py-4 last:border-b-0 transition hover:bg-[#fffaf8]';
+            const podiumStyles = {
+              1: {
+                row: 'bg-[#fffaf0] hover:bg-[#fff5dc]',
+                badge: 'bg-[#f4c95d] text-[#6f5210] ring-2 ring-[#f8e5a4]',
+                icon: 'crown',
+                value: 'text-[#c88b12]',
+              },
+              2: {
+                row: 'bg-[#f8fafc] hover:bg-[#f1f4f7]',
+                badge: 'bg-[#cbd3dc] text-[#4e5b68] ring-2 ring-[#e4e8ed]',
+                icon: 'medal',
+                value: 'text-[#718090]',
+              },
+              3: {
+                row: 'bg-[#fff7f0] hover:bg-[#fff0e4]',
+                badge: 'bg-[#d99a69] text-[#663c22] ring-2 ring-[#f0c9a9]',
+                icon: 'award',
+                value: 'text-[#b66b37]',
+              },
+            }[entry.position];
+            card.className = `flex items-center gap-3 border-b border-[#e9e3df] py-4 last:border-b-0 transition ${podiumStyles?.row || 'hover:bg-[#fffaf8]'}`;
 
             const position = document.createElement('span');
-            position.className = 'w-8 text-center text-xl font-bold text-[#b3aaa5]';
-            position.textContent = `#${entry.position}`;
+            position.className = podiumStyles
+              ? `flex h-9 w-9 shrink-0 items-center justify-center gap-0.5 rounded-full text-xs font-bold ${podiumStyles.badge}`
+              : 'w-8 shrink-0 text-center text-xl font-bold text-[#b3aaa5]';
+            if (podiumStyles) {
+              const podiumIcon = document.createElement('i');
+              podiumIcon.dataset.lucide = podiumStyles.icon;
+              podiumIcon.className = 'h-3.5 w-3.5';
+              const podiumNumber = document.createElement('span');
+              podiumNumber.textContent = entry.position;
+              position.append(podiumIcon, podiumNumber);
+            } else {
+              position.textContent = `#${entry.position}`;
+            }
 
             const avatar = document.createElement('img');
             avatar.src = entry.imageUrl || `https://api.dicebear.com/9.x/shapes/png?seed=${encodeURIComponent(entry.title)}`;
@@ -356,7 +387,7 @@
               avatar.src = 'https://api.dicebear.com/9.x/shapes/png?seed=primerea';
             };
             avatar.alt = '';
-            avatar.className = 'h-10 w-10 rounded-full bg-[#f5f2ef] object-cover';
+            avatar.className = `h-10 w-10 rounded-full bg-[#f5f2ef] object-cover ${podiumStyles ? 'ring-2 ring-offset-2 ' + (entry.position === 1 ? 'ring-[#f4c95d]' : entry.position === 2 ? 'ring-[#cbd3dc]' : 'ring-[#d99a69]') : ''}`;
 
             const details = document.createElement('span');
             details.className = 'min-w-0 flex-1';
@@ -371,7 +402,7 @@
             const amount = document.createElement('span');
             amount.className = 'text-right';
             const value = document.createElement('span');
-            value.className = 'block font-bold text-[#dd6b54]';
+            value.className = `block font-bold ${podiumStyles?.value || 'text-[#dd6b54]'}`;
             value.textContent = fmtUsd(entry.amountUsd);
             const entered = document.createElement('span');
             entered.className = 'block text-xs text-[#9a938e]';
