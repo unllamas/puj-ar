@@ -8,14 +8,11 @@ const path = require('path');
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
-const MOCK = process.env.TALO_MOCK === '1';
 const MIN_BID_USD = Math.max(1, Math.floor(Number(process.env.MIN_BID_USD || 1)));
 const BID_INCREMENT_USD = 1;
 const TTL_MS = Number(process.env.PAYMENT_TTL_MINUTES || 15) * 60 * 1000;
-const MOCK_CONFIRM_AFTER_MS = Math.max(1, Number(process.env.MOCK_CONFIRM_AFTER_SECONDS || 5)) * 1000;
 const YADIO_CONVERT_URL = process.env.YADIO_CONVERT_URL || 'https://api.yadio.io/convert/1/USD/ARS';
 const YADIO_RATE_CACHE_MS = Math.max(10, Number(process.env.YADIO_RATE_CACHE_SECONDS || 60)) * 1000;
-const YADIO_MOCK_RATE_ARS = Math.max(1, Number(process.env.YADIO_MOCK_RATE_ARS || 1000));
 const METADATA_TIMEOUT_MS = Math.max(1, Number(process.env.METADATA_TIMEOUT_SECONDS || 5)) * 1000;
 const METADATA_MAX_BYTES = Math.max(50_000, Number(process.env.METADATA_MAX_BYTES || 500_000));
 const X_API_BASE_URL = String(process.env.X_API_BASE_URL || 'https://api.x.com').replace(/\/$/, '');
@@ -23,18 +20,12 @@ const VISIT_WINDOW_MS = 24 * 60 * 60 * 1000;
 const VISITOR_HASH_SALT = process.env.VISITOR_HASH_SALT || crypto.randomBytes(32).toString('hex');
 const PAGE_SIZE = 25;
 const PUBLIC_URL = String(process.env.PUBLIC_URL || '').replace(/\/$/, '');
-const TALO_ENVIRONMENT = process.env.TALO_ENVIRONMENT || (MOCK ? 'sandbox' : 'production');
+const TALO_ENVIRONMENT = process.env.TALO_ENVIRONMENT || 'production';
 const TRUST_PROXY = process.env.TRUST_PROXY === '1';
 
 let yadioRateCache = { rate: null, fetchedAt: 0 };
 
-/*
- * Persistencia temporal, intencionalmente vacía al iniciar.
- *
- * Este contrato es el único punto que conoce la lógica de negocio. Cuando se
- * elija Supabase o InstantDB, se puede reemplazar por un adaptador con los
- * mismos métodos sin volver a tocar el flujo de puja ni el de pagos.
- */
+/* Persistencia temporal en memoria; se reemplazará por el adaptador de DB elegido. */
 const bids = new Map();
 const recentVisitors = new Map();
 const store = {
@@ -51,13 +42,7 @@ const store = {
   clear: () => bids.clear(),
 };
 
-/*
- * Métrica temporal de visitantes únicos aproximados.
- *
- * No se guarda la IP cruda: sólo un hash con salt diario/operativo y se
- * eliminan entradas con más de 24 horas. Este contrato puede migrarse a una
- * tabla visitor_events o a un agregado equivalente en Supabase/InstantDB.
- */
+/* Métrica temporal de visitantes únicos aproximados. */
 const metrics = {
   recordVisitor: (visitorKey, visitedAt) => recentVisitors.set(visitorKey, visitedAt),
   prune: () => {
@@ -71,12 +56,6 @@ const metrics = {
     return recentVisitors.size;
   },
   clear: () => recentVisitors.clear(),
-  seedVisitors: (count, now) => {
-    metrics.clear();
-    for (let index = 0; index < count; index += 1) {
-      metrics.recordVisitor(`mock-visitor-${index}`, now - (index % 1_440) * 60 * 1000);
-    }
-  },
 };
 
 /* ============================================================
@@ -336,7 +315,6 @@ async function fetchXProfile(handle) {
 
 async function resolveTargetMetadata(normalizedTarget) {
   const fallback = targetFallbackMetadata(normalizedTarget);
-  if (MOCK) return fallback;
 
   try {
     if (normalizedTarget.type === 'x') {
@@ -389,7 +367,7 @@ function normalizeTarget(rawTarget) {
     if (!parsedUrl.hostname.includes('.') && parsedUrl.hostname !== 'localhost') throw new Error('Dominio incompleto.');
     parsedUrl.hash = '';
     label = parsedUrl.hostname.replace(/^www\./i, '');
-    return { type: 'web', handle: null, url: parsedUrl.href, label };
+    return { type: 'website', handle: null, url: parsedUrl.href, label };
   } catch {
     throw new Error('La URL no es válida. Usá un dominio como dominio.com.');
   }
@@ -421,7 +399,6 @@ function minimumTopBidUsd() {
 }
 
 async function getUsdArsRate() {
-  if (MOCK) return YADIO_MOCK_RATE_ARS;
   if (yadioRateCache.rate && Date.now() - yadioRateCache.fetchedAt < YADIO_RATE_CACHE_MS) {
     return yadioRateCache.rate;
   }
@@ -507,18 +484,6 @@ function paymentData(payment) {
 }
 
 async function createTaloPayment({ amountArs, externalId, motive }) {
-  if (MOCK) {
-    return {
-      paymentId: `mock_${externalId}`,
-      paymentStatus: 'PENDING',
-      alias: 'primerea.ar.talo',
-      cvu: '0000000000000000000000',
-      qrData: `PAGO-MOCK|primerea.ar.talo|ARS ${amountArs}|${externalId}`,
-      paymentUrl: null,
-      expiresAt: null,
-    };
-  }
-
   const payment = await getTalo().payments.create({
     user_id: process.env.TALO_USER_ID,
     price: { currency: 'ARS', amount: amountArs },
@@ -572,9 +537,7 @@ app.post('/api/webhooks/talo', express.raw({ type: '*/*', limit: '100kb' }), asy
     if (!bid) return res.json({ ok: true });
     if (externalId && externalId !== bid.id) return res.status(400).json({ error: 'Orden no coincide.' });
 
-    const verified = MOCK
-      ? { paymentStatus: 'SUCCESS', amount: bid.amountArs, externalId: bid.id }
-      : await getTaloPayment(paymentId || bid.paymentId);
+    const verified = await getTaloPayment(paymentId || bid.paymentId);
 
     // La fuente de verdad es el GET autenticado a Talo, nunca el estado del
     // payload entrante. Sólo un SUCCESS por el monto exacto confirma la puja.
@@ -601,257 +564,6 @@ app.use(express.static(path.join(__dirname, 'public')));
    API
    ============================================================ */
 
-const MOCK_X_PROFILES = [
-  {
-    handle: 'OpenAI',
-    displayName: 'OpenAI',
-    sourceUrl: 'https://x.com/OpenAI',
-    description: 'OpenAI’s mission is to ensure that artificial general intelligence benefits all of humanity. We’re hiring.',
-    imageUrl: 'https://pbs.twimg.com/profile_images/1885410181409820672/ztsaR0JW_400x400.jpg',
-  },
-  {
-    handle: 'github',
-    displayName: 'GitHub',
-    sourceUrl: 'https://x.com/github',
-    description: 'The AI-powered developer platform to build, scale, and deliver secure software.',
-    imageUrl: 'https://pbs.twimg.com/profile_images/2051404708766507008/ATxxTJXO_400x400.jpg',
-  },
-  {
-    handle: 'vercel',
-    displayName: 'Vercel',
-    sourceUrl: 'https://x.com/vercel',
-    description: 'Agentic Infrastructure for apps and agents.',
-    imageUrl: 'https://pbs.twimg.com/profile_images/1767351110228918272/3Pndc5OT_400x400.png',
-  },
-  {
-    handle: 'NASA',
-    displayName: 'NASA',
-    sourceUrl: 'https://x.com/NASA',
-    description: 'Making the seemingly impossible, possible. ✨',
-    imageUrl: 'https://pbs.twimg.com/profile_images/1321163587679784960/0ZxKlEKB_400x400.jpg',
-  },
-  {
-    handle: 'Android',
-    displayName: 'Android',
-    sourceUrl: 'https://x.com/Android',
-    description: 'Android is for everyone',
-    imageUrl: 'https://pbs.twimg.com/profile_images/2056417083861422080/r0ST1nl8_400x400.jpg',
-  },
-  {
-    handle: 'googlechrome',
-    displayName: 'Chrome',
-    sourceUrl: 'https://x.com/googlechrome',
-    description: 'The official X account for the Google Chrome browser.',
-    imageUrl: 'https://pbs.twimg.com/profile_images/1605280848089169920/IuDGmUk__400x400.png',
-  },
-  {
-    handle: 'Microsoft',
-    displayName: 'Microsoft',
-    sourceUrl: 'https://x.com/Microsoft',
-    description: 'We’re on a mission to empower every person and every organization on the planet to achieve more.',
-    imageUrl: 'https://pbs.twimg.com/profile_images/1917930887674531840/MRgAH1cv_400x400.jpg',
-  },
-  {
-    handle: 'satyanadella',
-    displayName: 'Satya Nadella',
-    sourceUrl: 'https://x.com/satyanadella',
-    description: 'Chairman and CEO at Microsoft',
-    imageUrl: 'https://pbs.twimg.com/profile_images/1221837516816306177/_Ld4un5A_400x400.jpg',
-  },
-  {
-    handle: 'sama',
-    displayName: 'Sam Altman',
-    sourceUrl: 'https://x.com/sama',
-    description: 'AI is cool i guess',
-    imageUrl: 'https://pbs.twimg.com/profile_images/2046764873200394240/r7BxVezs_400x400.jpg',
-  },
-  {
-    handle: 'MKBHD',
-    displayName: 'Marques Brownlee',
-    sourceUrl: 'https://x.com/MKBHD',
-    description: 'Web Video Producer | ⋈ | Pro Ultimate Frisbee Player | Host of @WVFRM @TheStudio',
-    imageUrl: 'https://pbs.twimg.com/profile_images/1990855181785759745/CP3H7WsL_400x400.jpg',
-  },
-  {
-    handle: 'MrBeast',
-    displayName: 'MrBeast',
-    sourceUrl: 'https://x.com/MrBeast',
-    description: 'I want to make the world a better place',
-    imageUrl: 'https://pbs.twimg.com/profile_images/2008838029776158720/oDvxIJ1X_400x400.jpg',
-  },
-  {
-    handle: 'BillGates',
-    displayName: 'Bill Gates',
-    sourceUrl: 'https://x.com/BillGates',
-    description: 'Sharing things I’m learning through my foundation work and other interests.',
-    imageUrl: 'https://pbs.twimg.com/profile_images/1879013694367252480/Gxa-Pspq_400x400.jpg',
-  },
-  {
-    handle: 'naval',
-    displayName: 'Naval',
-    sourceUrl: 'https://x.com/naval',
-    description: 'Incompressible',
-    imageUrl: 'https://pbs.twimg.com/profile_images/1256841238298292232/ycqwaMI2_400x400.jpg',
-  },
-  {
-    handle: 'paulg',
-    displayName: 'Paul Graham',
-    sourceUrl: 'https://x.com/paulg',
-    description: 'Essays on startups, programming, and other things.',
-    imageUrl: 'https://pbs.twimg.com/profile_images/1824002576/pg-railsconf_400x400.jpg',
-  },
-  {
-    handle: 'elonmusk',
-    displayName: 'Elon Musk',
-    sourceUrl: 'https://x.com/elonmusk',
-    description: 'Building the future of AI and space technology.',
-    imageUrl: 'https://pbs.twimg.com/profile_images/2053244804520427520/m8mdWZCG_400x400.jpg',
-  },
-];
-
-const MOCK_WEBSITES = [
-  {
-    displayName: 'GitHub',
-    sourceUrl: 'https://github.com',
-    description: 'The complete developer platform to build, scale, and deliver secure software.',
-  },
-  {
-    displayName: 'Vercel',
-    sourceUrl: 'https://vercel.com',
-    description: 'The frontend cloud for developers to build, scale, and secure a faster web.',
-  },
-  {
-    displayName: 'OpenAI',
-    sourceUrl: 'https://openai.com',
-    description: 'An AI research and deployment company building safe and beneficial AI.',
-  },
-  {
-    displayName: 'Tailwind CSS',
-    sourceUrl: 'https://tailwindcss.com',
-    description: 'A utility-first CSS framework for rapidly building custom user interfaces.',
-  },
-  {
-    displayName: 'Lucide',
-    sourceUrl: 'https://lucide.dev',
-    description: 'Beautiful and consistent open-source icons made by the community.',
-  },
-  {
-    displayName: 'Supabase',
-    sourceUrl: 'https://supabase.com',
-    description: 'The open source Firebase alternative built around Postgres.',
-  },
-  {
-    displayName: 'Astro',
-    sourceUrl: 'https://astro.build',
-    description: 'The web framework for content-driven websites.',
-  },
-  {
-    displayName: 'MDN Web Docs',
-    sourceUrl: 'https://developer.mozilla.org',
-    description: 'Resources for developers, by developers.',
-  },
-  {
-    displayName: 'npm',
-    sourceUrl: 'https://www.npmjs.com',
-    description: 'The package manager for JavaScript and the world’s largest software registry.',
-  },
-  {
-    displayName: 'Stripe',
-    sourceUrl: 'https://stripe.com',
-    description: 'Financial infrastructure for the internet.',
-  },
-  {
-    displayName: 'Figma',
-    sourceUrl: 'https://www.figma.com',
-    description: 'The collaborative interface design tool.',
-  },
-  {
-    displayName: 'Notion',
-    sourceUrl: 'https://www.notion.so',
-    description: 'One workspace for notes, docs, projects, and knowledge.',
-  },
-  {
-    displayName: 'Linear',
-    sourceUrl: 'https://linear.app',
-    description: 'The purpose-built tool for planning and building products.',
-  },
-  {
-    displayName: 'Wikipedia',
-    sourceUrl: 'https://www.wikipedia.org',
-    description: 'The free encyclopedia that anyone can edit.',
-  },
-  {
-    displayName: 'Argentina.gob.ar',
-    sourceUrl: 'https://www.argentina.gob.ar',
-    description: 'El sitio oficial del Estado argentino.',
-  },
-];
-
-const MOCK_TARGETS = [
-  ...MOCK_X_PROFILES.map((profile) => ({ ...profile, identityType: 'x' })),
-  ...MOCK_WEBSITES.map((website) => ({ ...website, identityType: 'website' })),
-];
-
-function buildMockBid(index, usdArsRate, now) {
-  const id = crypto.randomUUID();
-  const target = MOCK_TARGETS[index % MOCK_TARGETS.length];
-  const identityType = target.identityType;
-  const sourceUrl = target.sourceUrl;
-  const handle = target.handle || null;
-  const displayName = target.displayName;
-  const description = target.description;
-  const imageUrl = identityType === 'website' ? websiteFaviconUrl(sourceUrl) : target.imageUrl;
-  const amountUsd = Math.max(1, MOCK_TARGETS.length - index);
-  const confirmedAt = now - (index + 1) * 7 * 60 * 1000;
-  const createdAt = confirmedAt - 2_000;
-
-  return {
-    id,
-    identityType,
-    sourceUrl,
-    displayName,
-    imageUrl,
-    description,
-    amountUsd,
-    amountUsdCents: amountUsd * 100,
-    amountArs: Math.round(amountUsd * usdArsRate),
-    usdArsRate,
-    paymentProvider: 'talo',
-    paymentId: `mock_seed_payment_${id}`,
-    paymentAlias: 'primerea.ar.talo',
-    paymentCvu: '0000000000000000000000',
-    paymentUrl: null,
-    externalId: id,
-    takeoverStartedAt: null,
-    createdAt,
-    confirmedAt,
-    expiresAt: createdAt + TTL_MS,
-    type: identityType,
-    handle,
-    title: displayName,
-    url: sourceUrl,
-    status: 'confirmed',
-    paymentStatus: 'SUCCESS',
-    positionAtPayment: index + 1,
-  };
-}
-
-app.post('/api/mock/seed', rateLimit(3, 60_000), async (req, res) => {
-  if (!MOCK) return res.status(404).json({ error: 'El generador mock sólo está disponible en TALO_MOCK=1.' });
-  const requestedCount = Number.parseInt(req.body?.count, 10);
-  const count = Number.isInteger(requestedCount) ? Math.min(Math.max(requestedCount, 1), 100) : MOCK_TARGETS.length;
-  const usdArsRate = await getUsdArsRate();
-  const now = Date.now();
-
-  store.clear();
-  for (let index = 0; index < count; index += 1) {
-    store.insert(buildMockBid(index, usdArsRate, now));
-  }
-  metrics.seedVisitors(4044, now);
-
-  return res.json({ ok: true, count, usdArsRate });
-});
-
 app.get('/api/leaderboard', async (req, res) => {
   try {
     const usdArsRate = await getUsdArsRate();
@@ -872,7 +584,6 @@ app.get('/api/leaderboard', async (req, res) => {
       topAmountUsd,
       usdArsRate,
       visits24h: metrics.visitors24h(),
-      mockMode: MOCK,
       page: safePage,
       pageSize: PAGE_SIZE,
       total,
@@ -998,10 +709,6 @@ app.get('/api/bids/:id/status', rateLimit(60, 60_000), async (req, res) => {
   const bid = store.get(req.params.id);
   if (!bid) return res.status(404).json({ error: 'No existe esa puja.' });
 
-  // Este atajo sólo existe en modo mock local. En producción, la confirmación
-  // siempre llega de Talo vía webhook y/o consulta autenticada.
-  if (MOCK && bid.status === 'pending' && Date.now() - bid.createdAt > MOCK_CONFIRM_AFTER_MS) confirmBid(bid);
-
   const position = currentPosition(bid);
   const topAmountUsd = getConfirmedBids()[0]?.amountUsd || 0;
   return res.json({
@@ -1016,7 +723,7 @@ app.get('/api/bids/:id/status', rateLimit(60, 60_000), async (req, res) => {
 
 if (require.main === module) {
   app.listen(PORT, () => {
-    console.log(`🧉 Primereá.ar corriendo en http://localhost:${PORT} ${MOCK ? '(MODO MOCK)' : ''}`);
+    console.log(`🧉 Primereá.ar corriendo en http://localhost:${PORT}`);
   });
 }
 

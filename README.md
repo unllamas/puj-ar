@@ -10,18 +10,16 @@ Ranking argentino de sitios y perfiles de X/Twitter. Una persona ingresa una URL
 | Ranking | ✅ Integrado | Ordena por monto confirmado en USD; las pujas pendientes no ocupan lugar. |
 | Oferta mínima | ✅ Integrado | Entrada general desde US$1. Para ser #1: último #1 confirmado + US$1. |
 | Paginación | ✅ Integrado | 25 registros por página. |
-| Persistencia | 🧪 Mock temporal | `Map` en memoria; se pierde al reiniciar el proceso. |
+| Persistencia | ⏳ Pendiente | `Map` temporal en memoria; se reemplazará por Supabase o InstantDB. |
 | Normalización de URL/handle | ✅ Integrado | Acepta `@handle`, URLs con protocolo, `www.` y dominios sin protocolo. |
 | Metadata de sitios | ✅ Integrado | Lee Open Graph, Twitter Cards, `<title>`, descripción y canonical server-side. |
 | Metadata oficial de X | 🟡 Preparado | Usa X API si se configura `X_BEARER_TOKEN`; sin token intenta metadata pública de X. |
-| Conversión USD/ARS | ✅ Integrado | Yadio en producción; tasa configurable en mock. |
+| Conversión USD/ARS | ✅ Integrado | Yadio consulta la cotización USD/ARS y guarda la tasa usada en cada puja. |
 | Creación de pagos | ✅ Integrado | Talo Pay con transferencia en ARS. |
 | Verificación real de pagos | 🟡 Preparado | Webhook + consulta autenticada a Talo; requiere credenciales y URL HTTPS pública. |
-| Verificación mock | 🧪 Integrado | Confirmación automática después de 5 segundos. |
 | Base de datos | ⏳ Pendiente | Adaptador para Supabase o InstantDB todavía no elegido. |
 | Autenticación de usuarios | ⏳ Pendiente | No es necesaria para el MVP de puja rápida, pero será necesaria para administración y disputas. |
-| Visitas últimas 24 hs | 🧪 Mock temporal | El backend cuenta visitantes únicos aproximados en memoria y expone `visits24h`; falta persistir eventos/agregados en DB. |
-| Generador de datos mock | 🧪 Temporal | Botón local que reemplaza el store en memoria con 30 entradas investigadas: 15 perfiles de X y 15 webs con imágenes reales; eliminar antes de producción. |
+| Visitas últimas 24 hs | 🧪 Temporal | El backend cuenta visitantes únicos aproximados en memoria y expone `visits24h`; falta persistir eventos/agregados en DB. |
 
 ## Flujos funcionales
 
@@ -206,8 +204,6 @@ GET https://api.yadio.io/convert/1/USD/ARS
 
 Usa `result` como cotización ARS por USD, mantiene un cache corto y guarda la tasa utilizada junto a cada puja. El cliente ve el valor en USD y su aproximación en ARS.
 
-En modo mock no se llama a Yadio: se usa `YADIO_MOCK_RATE_ARS`.
-
 ### X API — 🟡 Preparado
 
 La consulta prevista es el endpoint de usuarios por username con los campos de perfil. X requiere credenciales, autenticación y un plan habilitado para usar sus endpoints; por eso la integración es opcional hasta configurar `X_BEARER_TOKEN`.
@@ -262,10 +258,6 @@ Consulta estado de pago, tiempo restante, posición proyectada, si la puja fue s
 
 Recibe eventos de Talo. Si existe `TALO_WEBHOOK_SECRET`, valida HMAC antes de consultar el pago real en Talo.
 
-### `POST /api/mock/seed` — sólo mock
-
-Disponible únicamente con `TALO_MOCK=1`. Vacía las pujas temporales, genera 30 entradas confirmadas —15 perfiles públicos de X/Twitter y 15 webs— y simula 4.044 visitantes en las últimas 24 horas. Los perfiles de X guardan su avatar en `pbs.twimg.com`; las webs guardan el favicon de Google para su dominio. La metadata se mantiene en el mismo shape que usará la futura base de datos y permite probar la UI, el footer y las 25 entradas por página. Es una herramienta temporal y debe eliminarse antes de conectar producción.
-
 ## Seguridad implementada
 
 - Credenciales de Talo sólo en backend.
@@ -284,7 +276,6 @@ Disponible únicamente con `TALO_MOCK=1`. Vacía las pujas temporales, genera 30
 Copiar `.env.example` a `.env`:
 
 ```env
-TALO_MOCK=1
 TALO_ENVIRONMENT=sandbox
 TALO_USER_ID=
 TALO_CLIENT_ID=
@@ -293,7 +284,6 @@ TALO_WEBHOOK_SECRET=
 PUBLIC_URL=
 
 MIN_BID_USD=1
-YADIO_MOCK_RATE_ARS=1000
 YADIO_RATE_CACHE_SECONDS=60
 YADIO_CONVERT_URL=https://api.yadio.io/convert/1/USD/ARS
 
@@ -304,7 +294,6 @@ X_API_BASE_URL=https://api.x.com
 VISITOR_HASH_SALT=
 TRUST_PROXY=0
 
-MOCK_CONFIRM_AFTER_SECONDS=5
 PAYMENT_TTL_MINUTES=15
 PORT=3000
 ```
@@ -317,15 +306,7 @@ cp .env.example .env
 npm run dev
 ```
 
-Para probar sin mover dinero:
-
-```env
-TALO_MOCK=1
-YADIO_MOCK_RATE_ARS=1000
-MOCK_CONFIRM_AFTER_SECONDS=5
-```
-
-La persistencia mock se reinicia al apagar el proceso y no se siembra automáticamente al iniciar. El catálogo de 30 destinos está hardcodeado sólo para el botón temporal de pruebas y debe reemplazarse por fixtures o datos de DB antes de producción.
+La persistencia actual es temporal y se reinicia al apagar el proceso. Antes de producción se debe conectar el adaptador de base de datos elegido.
 
 ## Roadmap
 
@@ -345,7 +326,7 @@ La persistencia mock se reinicia al apagar el proceso y no se siembra automátic
 - [ ] Agregar cache persistente de metadata con fecha de actualización.
 - [ ] Definir qué hacer si un sitio no publica Open Graph o cambia su metadata después del pago.
 - [ ] Incorporar dashboard administrativo para revisar pagos y pujas.
-- [ ] Implementar métricas reales de visitantes para reemplazar el contador mock.
+- [ ] Persistir y consultar métricas reales de visitantes de las últimas 24 horas.
 
 ### P2 — Producto
 
