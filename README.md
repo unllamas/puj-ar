@@ -108,8 +108,9 @@ El título visible y persistido es siempre el dominio normalizado, por ejemplo `
 ### X/Twitter
 
 - Con `X_BEARER_TOKEN`, se consulta X API para obtener nombre, username, descripción, foto y URL del perfil. La API entrega la foto mediante `profile_image_url`.
-- Si X API no está disponible, se evita `og:image` de `x.com` porque puede ser la portada; se usa `https://unavatar.io/x/<handle>` como fallback de avatar.
-- Sin token, se intenta leer la metadata pública de `x.com`.
+- Si no hay `X_BEARER_TOKEN`, se consulta temporalmente el endpoint público de FxTwitter para obtener nombre, descripción y avatar del perfil.
+- Si ambos proveedores no están disponibles, se intenta leer la metadata pública de `x.com`, pero nunca se usa su `og:image` como avatar porque puede ser la portada.
+- Si no se obtiene una descripción, se utiliza un fallback generado por el backend (`Perfil de @handle`).
 - Si el proveedor bloquea la consulta o no publica metadata, se utiliza un fallback generado por el backend (`@handle` y descripción básica). No se permite editarlo desde el cliente.
 - La integración oficial requiere credenciales y un plan habilitado en X API; X documenta actualmente acceso con pricing pay-per-use en su [Developer Platform](https://docs.x.com/).
 

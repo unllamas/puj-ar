@@ -18,6 +18,7 @@ const METADATA_MAX_BYTES = Math.max(50_000, Number(process.env.METADATA_MAX_BYTE
 const METADATA_CACHE_TTL_MS = 5 * 60_000;
 const METADATA_CACHE_MAX_ENTRIES = 500;
 const X_API_BASE_URL = String(process.env.X_API_BASE_URL || 'https://api.x.com').replace(/\/$/, '');
+const FXTWITTER_API_BASE_URL = 'https://api.fxtwitter.com';
 const PAGE_SIZE = 25;
 const BID_CREATION_RATE_LIMIT = 10;
 const BID_CREATION_RATE_WINDOW_MS = 60_000;
@@ -324,6 +325,29 @@ async function fetchXProfile(handle) {
   }
 }
 
+async function fetchFxTwitterProfile(handle) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), METADATA_TIMEOUT_MS);
+  try {
+    const response = await fetch(
+      `${FXTWITTER_API_BASE_URL}/2/profile/${encodeURIComponent(handle)}?about_account=1`,
+      { headers: { accept: 'application/json' }, signal: controller.signal },
+    );
+    if (!response.ok) throw new Error(`FxTwitter respondió ${response.status}.`);
+    const user = (await response.json()).user;
+    if (!user) throw new Error('FxTwitter no encontró ese perfil.');
+    const username = user.screen_name || handle;
+    return {
+      title: metadataText(user.name || `@${username}`, 120),
+      description: metadataText(user.description || `Perfil de @${username}`, 240),
+      imageUrl: safeXImageUrl(user.avatar_url, username),
+      url: `https://x.com/${username}`,
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 async function resolveTargetMetadataUncached(normalizedTarget) {
   const fallback = targetFallbackMetadata(normalizedTarget);
 
@@ -331,6 +355,8 @@ async function resolveTargetMetadataUncached(normalizedTarget) {
     if (normalizedTarget.type === 'x') {
       const xProfile = await fetchXProfile(normalizedTarget.handle);
       if (xProfile) return { ...fallback, ...xProfile };
+      const fxTwitterProfile = await fetchFxTwitterProfile(normalizedTarget.handle);
+      if (fxTwitterProfile) return { ...fallback, ...fxTwitterProfile };
     }
     const page = await fetchPublicHtml(normalizedTarget.url);
     const metadata = { ...fallback, ...extractPageMetadata(page.html, page.url, fallback) };
