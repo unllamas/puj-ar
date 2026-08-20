@@ -5,6 +5,7 @@ const schema = i.schema({
     // A bid is created only after the payment is confirmed. The implicit
     // InstantDB entity id is the bid id used by the application.
     bids: i.entity({
+      // Confirmed bid amount in Argentine pesos (ARS).
       amount: i.number().indexed(),
       createAt: i.number().indexed(),
       description: i.string(),

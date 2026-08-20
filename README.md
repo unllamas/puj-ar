@@ -1,20 +1,20 @@
 # Primereá.ar
 
-Ranking argentino de sitios y perfiles de X/Twitter. Una persona ingresa una URL o un `@handle`, elige cuánto quiere ofertar en USD y, al confirmar, recibe los datos de transferencia de Talo Pay en ARS.
+Ranking argentino de sitios y perfiles de X/Twitter. Una persona ingresa una URL o un `@handle`, elige cuánto quiere ofertar en pesos argentinos y, al confirmar, recibe los datos de transferencia de Talo Pay.
 
 ## Estado actual
 
 | Área | Estado | Detalle |
 | --- | --- | --- |
 | UI inspirada en outbid.lol | ✅ Integrado | Landing, selector de oferta, ranking, modal QR y footer. |
-| Ranking | ✅ Integrado | Ordena por monto confirmado en USD; las pujas pendientes no ocupan lugar. |
-| Oferta mínima | ✅ Integrado | Entrada general desde US$1. Para ser #1: último #1 confirmado + US$1. |
+| Ranking | ✅ Integrado | Ordena por monto confirmado en ARS; las pujas pendientes no ocupan lugar. |
+| Oferta mínima | ✅ Integrado | Entrada general desde $1.000. Para ser #1: último #1 confirmado + $1.000. |
 | Paginación | ✅ Integrado | 25 registros por página. |
 | Persistencia | ✅ InstantDB integrado | Backend con `@instantdb/admin`; schema y permisos publicados en el app configurado. Las credenciales viven sólo en `.env`. |
 | Normalización de URL/handle | ✅ Integrado | Acepta `@handle`, URLs con protocolo, `www.` y dominios sin protocolo. |
 | Metadata de sitios | ✅ Integrado | Lee Open Graph, Twitter Cards, `<title>`, descripción y canonical server-side. |
 | Metadata oficial de X | 🟡 Preparado | Usa X API si se configura `X_BEARER_TOKEN`; sin token intenta metadata pública de X. |
-| Conversión USD/ARS | ✅ Integrado | Yadio consulta la cotización USD/ARS y guarda la tasa usada en cada puja. |
+| Monto de puja | ✅ Integrado | La oferta se expresa directamente en ARS y aumenta o disminuye de a $1.000. |
 | Creación de pagos | ✅ Talo sandbox/production | `TALO_ENVIRONMENT=sandbox` o `production` selecciona el endpoint de Talo. |
 | Verificación real de pagos | ✅ Integrada | Webhook + consulta autenticada a Talo; requiere credenciales y URL HTTPS pública. |
 | Base de datos | ✅ Integración lista | `bids` es la fuente única del ranking; los visitantes ya no se guardan en InstantDB. |
@@ -25,48 +25,48 @@ Ranking argentino de sitios y perfiles de X/Twitter. Una persona ingresa una URL
 
 ### 1. Persona nueva: no hay reclamos
 
-1. El sitio muestra el formulario principal y el monto inicial `US$1`.
+1. El sitio muestra el formulario principal y el monto inicial `$1.000`.
 2. El ranking permanece oculto mientras no existan pagos confirmados.
-3. La primera oferta válida puede entrar con `US$1`.
+3. La primera oferta válida puede entrar con `$1.000`.
 
-### 2. Primera persona reclama el #1 por US$1
+### 2. Primera persona reclama el #1 por $1.000
 
 1. Ingresa una URL o un `@handle`.
 2. El backend normaliza el destino y obtiene la metadata.
-3. Se convierte `US$1` a ARS usando Yadio.
-4. Se crea una orden de Talo por el monto exacto en ARS.
-5. Se abre el modal con QR, alias, monto, conversión y vencimiento.
+3. Se crea una orden de Talo por `$1.000` exactos.
+4. Se abre el modal con QR, alias, monto y vencimiento.
 6. El puesto sólo se confirma después de que Talo informa un pago `SUCCESS` por el monto exacto.
-7. Al confirmarse, la persona ocupa el #1 y el próximo mínimo para #1 pasa a ser `US$2`.
+7. Al confirmarse, la persona ocupa el #1 y el próximo mínimo para #1 pasa a ser `$2.000`.
 
-### 3. Segunda persona quiere el #1 por US$2
+### 3. Segunda persona quiere el #1 por $2.000
 
-1. El frontend muestra que el mínimo actual para #1 es `US$2`.
-2. Si oferta `US$2`, queda proyectada para el #1.
+1. El frontend muestra que el mínimo actual para #1 es `$2.000`.
+2. Si oferta `$2.000`, queda proyectada para el #1.
 3. Mientras espera el pago, el backend vuelve a calcular su posición contra los pagos confirmados.
 4. Si otra persona confirma antes una oferta superior, el modal muestra que fue sobrepujada.
-5. Al confirmarse la segunda oferta de `US$2`, el primer puesto queda en `US$2` y el próximo mínimo para #1 pasa a `US$3`.
+5. Al confirmarse la segunda oferta de `$2.000`, el primer puesto queda en `$2.000` y el próximo mínimo para #1 pasa a `$3.000`.
 
-### 4. Tercera persona oferta US$4
+### 4. Tercera persona oferta $4.000
 
-1. El mínimo vigente para #1 es `US$3`.
-2. La persona decide ofertar `US$4`.
+1. El mínimo vigente para #1 es `$3.000`.
+2. La persona decide ofertar `$4.000`.
 3. Si paga y Talo confirma el monto exacto, pasa al #1.
-4. Como el último #1 confirmado vale `US$4`, el próximo mínimo para #1 pasa a `US$5`.
+4. Como el último #1 confirmado vale `$4.000`, el próximo mínimo para #1 pasa a `$5.000`.
 
-### 5. Cuarta persona quiere el #1 por US$5
+### 5. Cuarta persona quiere el #1 por $5.000
 
-1. El frontend muestra `US$5` como mínimo para superar al líder de `US$4`.
-2. La persona puede ofertar exactamente `US$5` o más.
-3. Una oferta menor a `US$5` no queda primera, pero sí puede entrar en la posición que corresponda a su monto.
+1. El frontend muestra `$5.000` como mínimo para superar al líder de `$4.000`.
+2. La persona puede ofertar exactamente `$5.000` o más.
+3. Una oferta menor a `$5.000` no queda primera, pero sí puede entrar en la posición que corresponda a su monto.
 
 ### Regla de ranking
 
-- Entrar al board cuesta como mínimo `US$1`.
-- Para ser #1 se necesita superar el último monto confirmado del #1 por `US$1`.
+- Entrar al board cuesta como mínimo `$1.000`.
+- Para ser #1 se necesita superar el último monto confirmado del #1 por `$1.000`.
 - Una persona puede pagar más de ese mínimo y establecer un nuevo mínimo a partir de su monto real.
 - El ranking se ordena por `amount` descendente y, en empate, gana el `createAt` más antiguo.
 - Los pagos pendientes no reservan una posición hasta confirmarse.
+- Cada `+` suma `$1.000` y cada `−` resta `$1.000`, respetando el mínimo vigente.
 - Al cargar o actualizar la página, el selector se sincroniza con el mínimo vigente para reclamar el #1 y muestra `#1`. Después de usar `+` o `−`, se respeta la elección manual del usuario.
 
 ## Normalización del destino
@@ -121,7 +121,7 @@ El esquema está en [`instant.schema.ts`](./instant.schema.ts) y se publica con 
 Se crea una fila únicamente después de que el pago se confirma. Contiene sólo:
 
 - `id`: id implícito de InstantDB y de la puja.
-- `amount`: oferta en USD enteros.
+- `amount`: oferta confirmada en ARS.
 - `createAt`: timestamp de confirmación y creación del registro.
 - `description`: metadata obtenida server-side.
 - `name`: `@handle` para X o `dominio.com` para websites.
@@ -129,7 +129,7 @@ Se crea una fila únicamente después de que el pago se confirma. Contiene sólo
 - `imageUrl`: foto de perfil de X o favicon del website.
 - `sourceUrl`: URL final normalizada/canonical.
 
-No se guardan estados de pago, alias, CVU, QR, importe ARS, tasa Yadio, posiciones calculadas ni títulos HTML. Mientras el pago está pendiente, la puja vive sólo en memoria para poder completar el flujo; si el proceso se reinicia, esa operación pendiente no se recupera.
+No se guardan estados de pago, alias, CVU, QR, posiciones calculadas ni títulos HTML. Mientras el pago está pendiente, la puja vive sólo en memoria para poder completar el flujo; si el proceso se reinicia, esa operación pendiente no se recupera.
 
 ### Visitantes y analytics
 
@@ -142,7 +142,7 @@ El registro persistido queda reducido a:
 ```json
 {
   "id": "uuid",
-  "amount": 4,
+  "amount": 4000,
   "createAt": 1787221129381,
   "description": "Descripción obtenida del sitio",
   "name": "ejemplo.com",
@@ -152,7 +152,7 @@ El registro persistido queda reducido a:
 }
 ```
 
-El #1 siempre es `bids[0]` después de ordenar por `amount DESC, createAt ASC`. La API conserva `amountUsd` como nombre de entrada/salida para no acoplar la UI al nombre interno de la DB.
+El #1 siempre es `bids[0]` después de ordenar por `amount DESC, createAt ASC`. El campo `amount` representa pesos argentinos.
 
 ## Integraciones
 
@@ -181,14 +181,14 @@ Los nombres están en `snake_case`, tienen menos de 50 caracteres y no incluyen 
 
 | Evento | Cuándo se dispara | Datos |
 | --- | --- | --- |
-| `bid_started` | Se envía el formulario con una URL o handle | `identity_type`, `amount_usd` |
+| `bid_started` | Se envía el formulario con una URL o handle | `identity_type`, `amount_ars` |
 | `bid_creation_failed` | El backend rechaza la puja o falla la conexión | `reason` |
-| `payment_modal_opened` | Se crea la orden y se abre el modal | `amount_usd`, `projected_position` |
-| `bid_amount_adjusted` | Se usa `+` o `−` | `direction`, `amount_usd` |
+| `payment_modal_opened` | Se crea la orden y se abre el modal | `amount_ars`, `projected_position` |
+| `bid_amount_adjusted` | Se usa `+` o `−` | `direction`, `amount_ars` |
 | `payment_alias_copied` | Se copia el alias | — |
-| `bid_outbid` | Otra puja cambia la posición proyectada | `amount_usd` |
-| `payment_expired` | Se vence el tiempo de pago | `amount_usd` |
-| `bid_confirmed` | El frontend detecta la confirmación de Talo | `amount_usd`, `position` |
+| `bid_outbid` | Otra puja cambia la posición proyectada | `amount_ars` |
+| `payment_expired` | Se vence el tiempo de pago | `amount_ars` |
+| `bid_confirmed` | El frontend detecta la confirmación de Talo | `amount_ars`, `position` |
 | `leaderboard_entry_clicked` | Se abre una ficha del ranking | `position`, `identity_type` |
 | `leaderboard_page_changed` | Se cambia de página | `direction`, `page` |
 
@@ -252,7 +252,7 @@ bid_started
 → bid_confirmed
 ```
 
-En Umami también se pueden segmentar estos funnels por `identity_type` (`x` o `website`) y por `amount_usd`.
+En Umami también se pueden segmentar estos funnels por `identity_type` (`x` o `website`) y por `amount_ars`.
 
 ### Talo Pay — ✅ Integrado con selector de ambiente
 
@@ -281,16 +281,6 @@ TALO_USER_ID=...
 ```
 
 No se exponen credenciales ni el ambiente al frontend.
-
-### Yadio — ✅ Integrado
-
-El backend consulta:
-
-```text
-GET https://api.yadio.io/convert/1/USD/ARS
-```
-
-Usa `result` como cotización ARS por USD y mantiene un cache corto. La tasa se usa sólo durante el flujo de pago; no se persiste en `bids`.
 
 ### X API — 🟡 Preparado
 
@@ -327,9 +317,9 @@ Luego completar `INSTANT_APP_ID` e `INSTANT_APP_ADMIN_TOKEN` en `.env`. El `appI
 Query params:
 
 - `page`: página, inicia en `1`.
-- `amountUsd`: monto para calcular la posición proyectada.
+- `amountArs`: monto en ARS para calcular la posición proyectada.
 
-Devuelve `pageSize: 25`, total, páginas, mínimo general, mínimo para #1, tasa USD/ARS y las entradas confirmadas, incluyendo `confirmedAt` para mostrar hace cuánto se confirmó cada puja.
+Devuelve `pageSize: 25`, total, páginas, mínimo general, mínimo para #1 y las entradas confirmadas, incluyendo `confirmedAt` para mostrar hace cuánto se confirmó cada puja.
 
 Si `UMAMI_API_KEY` está configurada, también devuelve `visitors24h`. Si no está configurada o Umami no responde, devuelve `visitors24h: null` y la UI oculta el contador.
 
@@ -344,15 +334,15 @@ Body mínimo:
 ```json
 {
   "target": "@usuario",
-  "amountUsd": 2
+  "amountArs": 2000
 }
 ```
 
-El servidor normaliza el target, resuelve metadata, consulta Yadio, crea el pago Talo y devuelve los datos necesarios para el modal.
+El servidor normaliza el target, resuelve metadata, crea el pago Talo por el monto ARS exacto y devuelve los datos necesarios para el modal.
 
 ### `GET /api/bids/:id/status`
 
-Consulta estado de pago, tiempo restante, posición proyectada, si la puja fue sobrepujada y el monto USD necesario para el nuevo #1.
+Consulta estado de pago, tiempo restante, posición proyectada, si la puja fue sobrepujada y el monto ARS necesario para el nuevo #1.
 
 ### `POST /api/webhooks/talo`
 
@@ -362,10 +352,10 @@ Recibe eventos de Talo. Si existe `TALO_WEBHOOK_SECRET`, valida HMAC antes de co
 
 - Credenciales de Talo sólo en backend.
 - Validación de monto entero, mínimo y rango máximo.
-- Comparación de monto Talo vs. monto ARS calculado por servidor.
+- Comparación del monto confirmado por Talo contra el monto ARS de la puja.
 - Confirmación basada en consulta autenticada a Talo, no sólo en el payload del webhook.
 - Validación opcional de firma HMAC del webhook.
-- Rate limit básico para creación de pujas y consulta de estados.
+- Rate limit básico: hasta 10 intentos de creación de puja por minuto por IP y hasta 60 consultas de estado por minuto. Cuando se alcanza el límite, la API devuelve `429`, `Retry-After` y los segundos restantes.
 - Headers de seguridad HTTP y respuestas API sin cache.
 - Sanitización de texto y validación de URLs.
 - Resolver de metadata con timeout, límite de bytes, redirects limitados y bloqueo de IPs privadas para reducir SSRF.
@@ -384,9 +374,7 @@ TALO_CLIENT_SECRET=
 TALO_WEBHOOK_SECRET=
 PUBLIC_URL=
 
-MIN_BID_USD=1
-YADIO_RATE_CACHE_SECONDS=60
-YADIO_CONVERT_URL=https://api.yadio.io/convert/1/USD/ARS
+MIN_BID_ARS=1000
 
 METADATA_TIMEOUT_SECONDS=5
 METADATA_MAX_BYTES=500000
@@ -430,7 +418,7 @@ Con el servidor levantado, crear una orden:
 ```bash
 curl -X POST http://localhost:3000/api/bids \
   -H 'Content-Type: application/json' \
-  -d '{"target":"https://example.com","amountUsd":1}'
+  -d '{"target":"https://example.com","amountArs":1000}'
 ```
 
 La respuesta debe ser `201 Created` y contener `bidId`, `cvu`, `alias`, `paymentUrl`, `amountArs` y `expiresAt`. Guardar el `bidId`, el `cvu` y el `amountArs` de esa respuesta.
@@ -502,7 +490,7 @@ Para verificar la persistencia, consultar:
 curl 'http://localhost:3000/api/leaderboard?page=1'
 ```
 
-La entrada confirmada aparecerá ordenada por `amountUsd`. Talo documenta el faucet como `POST /cvu/{cvu}/faucet` y la consulta del pago como `GET /payments/{paymentId}` en su [Payments API](https://docs.talo.com.ar/transfers/payments-api). También dispone de un [simulador web de transacciones Sandbox](https://docs.talo.com.ar/sandbox/simulator).
+La entrada confirmada aparecerá ordenada por `amountArs` en la respuesta de la API y por `amount` en InstantDB. Talo documenta el faucet como `POST /cvu/{cvu}/faucet` y la consulta del pago como `GET /payments/{paymentId}` en su [Payments API](https://docs.talo.com.ar/transfers/payments-api). También dispone de un [simulador web de transacciones Sandbox](https://docs.talo.com.ar/sandbox/simulator).
 
 ## Roadmap
 
@@ -516,7 +504,7 @@ La entrada confirmada aparecerá ordenada por `amountUsd`. Talo documenta el fau
 - [x] Persistir únicamente `bids` confirmadas.
 - [x] Crear/configurar el app InstantDB, cargar credenciales y ejecutar `push schema` / `push perms`.
 - [ ] Incorporar idempotencia persistente para webhooks y creación de pagos.
-- [ ] Registrar auditoría de cambios de posición y cotización usada.
+- [ ] Registrar auditoría de cambios de posición y montos confirmados.
 
 ### P1 — Metadata y operación
 
@@ -533,7 +521,7 @@ La entrada confirmada aparecerá ordenada por `amountUsd`. Talo documenta el fau
 - [ ] Autenticación de usuarios y recuperación de una puja propia.
 - [ ] Sistema de reportes/moderación para URLs maliciosas o contenido inapropiado.
 - [ ] Historial público de ganadores y movimientos del #1.
-- [ ] Tests automatizados de ranking, normalización, metadata, Yadio, Talo y webhooks.
+- [ ] Tests automatizados de ranking, normalización, metadata, Talo y webhooks.
 - [ ] Observabilidad: logs estructurados, alertas, métricas de error y tracing.
 
 ## Estructura
@@ -548,7 +536,7 @@ La entrada confirmada aparecerá ordenada por `amountUsd`. Talo documenta el fau
 ├── instant.schema.ts     # Schema reducido de bids
 ├── instant.perms.ts     # Lectura pública de bids; escrituras sólo backend
 ├── instant-db.js        # Adaptadores del Admin SDK
-├── server.js             # API, lógica de ranking, metadata, Yadio y Talo
+├── server.js             # API, lógica de ranking, metadata y Talo
 ├── .env.example         # Configuración documentada
 ├── package.json
 └── README.md

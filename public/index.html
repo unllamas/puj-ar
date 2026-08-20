@@ -58,10 +58,6 @@
             </p> -->
 
             <div class="flex flex-col gap-4 w-full max-w-2xl">
-              <!-- <div class="flex items-center justify-between gap-4">
-                <p class="text-[10px] font-medium uppercase tracking-[0.2em] text-white/40">Tu posición proyectada</p>
-                <p class="text-xs text-white/35">USD · ARS por Yadio</p>
-              </div> -->
               <h2
                 class="flex flex-wrap items-center justify-center gap-2 text-3xl sm:text-4xl font-semibold tracking-[-0.05em] text-white"
               >
@@ -70,18 +66,18 @@
                   <button id="decreaseBid" type="button" aria-label="Bajar monto" class="btn btn-icon btn-secondary">
                     <i data-lucide="minus" class="size-4"></i>
                   </button>
-                  <span id="bidAmount" class="text-white">US$1</span>
+                  <span id="bidAmount" class="text-white">$1.000</span>
                   <button id="increaseBid" type="button" aria-label="Subir monto" class="btn btn-icon btn-secondary">
                     <i data-lucide="plus" class="size-4"></i>
                   </button>
                 </div>
               </h2>
               <p class="mx-auto max-w-lg text-sm leading-5 text-neutral-500">
-                Tus pesimios deciden el ranking. Ofertas enteras minimas de $1.000 pesimios.
+                Tus pesos deciden el ranking. Ofertas enteras desde $1.000.
               </p>
             </div>
 
-            <form id="quickBidForm" class="relative flex flex-col w-full max-w-2xl items-center gap-2">
+            <form id="quickBidForm" class="relative flex flex-col w-full max-w-md items-center gap-2">
               <div
                 class="flex min-h-16 w-full flex-1 items-center rounded-2xl border border-neutral-900 bg-black px-3 transition focus-within:border-neutral-700"
               >
@@ -158,12 +154,10 @@
     <!-- MODAL DE PAGO -->
     <div id="payModal" class="hidden fixed inset-0 z-50 items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
       <div
-        class="flex flex-col gap-4 w-full max-w-md rounded-2xl bg-black p-6 text-center text-white shadow-2xl shadow-black"
+        class="flex flex-col gap-6 w-full max-w-md rounded-2xl bg-black p-6 text-center text-white shadow-2xl shadow-black"
       >
         <div class="flex items-center justify-between">
-          <h2 class="flex items-center gap-2 text-lg font-bold text-white">
-            <i data-lucide="qr-code" class="h-5 w-5 text-white"></i> Transferí y listo
-          </h2>
+          <h2 class="flex items-center gap-2 text-lg font-bold text-white">Transferí y listo</h2>
           <button id="closePay" type="button" aria-label="Cerrar" class="text-white/40 transition hover:text-white">
             <i data-lucide="x" class="h-5 w-5"></i>
           </button>
@@ -177,45 +171,45 @@
           <span>Te primerearon mientras esperabas. Podés seguir con este pago o cerrar y ofertar más alto.</span>
         </div>
 
-        <div
-          id="qrBox"
-          class="mx-auto flex min-h-[212px] w-fit items-center justify-center rounded-2xl border border-white/10 bg-white p-4"
-        ></div>
+        <div class="overflow-hidden p-px bg-neutral-900 rounded-2xl">
+          <div
+            class="mx-auto flex w-full items-center justify-center rounded-2xl border border-white/10 bg-white p-4 py-8"
+          >
+            <div id="qrBox" class="flex items-center justify-center min-h-[240px] w-fit mx-auto bg-white"></div>
+          </div>
+          <div class="flex items-center justify-between py-2 px-4 text-left">
+            <p class="text-xs text-neutral-500">Vence en</p>
+            <p id="payTimer" class="font-mono font-bold text-white"></p>
+          </div>
+        </div>
 
-        <div class="space-y-1 text-left">
-          <p class="text-xs uppercase tracking-wide text-white/40">Alias</p>
+        <div
+          class="overflow-hidden flex flex-col gap-2 p-2 px-4 border border-neutral-900 bg-black rounded-2xl text-left"
+        >
+          <div class="flex items-center justify-between w-full">
+            <p class="text-xs uppercase tracking-wide text-white/40">Alias</p>
+
+            <p id="payStatus" class="flex items-center justify-center gap-2 text-sm text-white/50"></p>
+          </div>
           <div class="flex gap-2">
             <input
               id="aliasInput"
               readonly
-              class="min-w-0 flex-1 rounded-lg border border-white/10 bg-white/[0.06] px-4 py-2 text-sm font-mono text-white outline-none"
+              class="min-w-0 flex-1 rounded-none border-none bg-transparent px-4 py-2 text-sm font-mono text-white outline-none"
             />
-            <button
-              id="copyAliasBtn"
-              type="button"
-              aria-label="Copiar alias"
-              class="rounded-lg border border-white/10 bg-white/[0.06] px-3 text-white/60 transition hover:bg-white/10 hover:text-white"
-            >
-              <i data-lucide="copy" class="h-4 w-4"></i>
+            <button id="copyAliasBtn" type="button" aria-label="Copiar alias" class="btn btn-icon btn-secondary">
+              <i data-lucide="copy" class="size-4"></i>
             </button>
           </div>
         </div>
 
-        <div class="grid grid-cols-2 gap-3">
-          <div class="rounded-xl bg-white/[0.06] p-3">
-            <p class="text-xs text-white/40">Monto exacto</p>
-            <p id="payAmount" class="text-lg font-bold text-white"></p>
-            <p id="payAmountArs" class="text-xs text-white/40"></p>
-          </div>
-          <div class="rounded-xl bg-white/[0.06] p-3">
-            <p class="text-xs text-white/40">Vence en</p>
-            <p id="payTimer" class="font-mono text-lg font-bold text-white"></p>
+        <div class="flex flex-col gap-2 text-center">
+          <p class="flex items-center justify-center gap-2 text-sm text-white/50">Esperando monto exacto</p>
+          <div class="flex items-end justify-center gap-1">
+            <p id="payAmount" class="text-2xl font-bold text-white"></p>
+            <p class="text-xs text-white/40">ARS</p>
           </div>
         </div>
-
-        <p id="payStatus" class="flex items-center justify-center gap-2 text-sm text-white/50">
-          <i data-lucide="loader-circle" class="h-4 w-4 animate-spin"></i> Esperando tu transferencia…
-        </p>
       </div>
     </div>
 
@@ -243,11 +237,10 @@
     </div>
 
     <script>
-      let minBid = 1;
-      let bidAmount = 1;
-      let bidStep = 1;
-      let usdArsRate = 0;
-      let minimumTopBidUsd = 1;
+      let minBid = 1000;
+      let bidAmount = 1000;
+      let bidStep = 1000;
+      let minimumTopBidArs = 1000;
       let entries = [];
       let currentPage = 1;
       let pageSize = 25;
@@ -263,7 +256,6 @@
       let faviconRequestId = 0;
 
       const $ = (id) => document.getElementById(id);
-      const fmtUsd = (value) => 'US$' + Number(value).toLocaleString('en-US', { maximumFractionDigits: 0 });
       const fmtArs = (value) => '$' + Number(value).toLocaleString('es-AR', { maximumFractionDigits: 0 });
       const track = (name, data) => window.trackUmamiEvent?.(name, data);
       function identityTypeForTarget(value) {
@@ -358,14 +350,9 @@
 
       function renderBidChoice() {
         bidAmount = Math.max(minBid, bidAmount);
-        $('bidAmount').textContent = fmtUsd(bidAmount);
+        $('bidAmount').textContent = fmtArs(bidAmount);
         $('claimPosition').textContent = projectedRank;
         $('decreaseBid').disabled = bidAmount <= minBid;
-        const arsPreview = usdArsRate
-          ? `≈ ${fmtArs(bidAmount * usdArsRate)} ARS según Yadio.`
-          : 'Consultando cotización USD/ARS…';
-        // $('bidHint').innerHTML =
-        //   `Tu monto decide el ranking. Si pagás menos que el #1, igual entrás en el puesto que alcance tu oferta. Para quedar #1 necesitás al menos ${fmtUsd(minimumTopBidUsd)}`;
       }
 
       function setBidAmount(delta) {
@@ -393,14 +380,14 @@
         try {
           currentPage = Math.max(1, page);
           const response = await fetch(
-            `/api/leaderboard?page=${currentPage}&amountUsd=${encodeURIComponent(bidAmount)}`,
+            `/api/leaderboard?page=${currentPage}&amountArs=${encodeURIComponent(bidAmount)}`,
           );
           if (!response.ok) throw new Error('No se pudo cargar el ranking.');
           const data = await response.json();
-          minBid = Number(data.minBidUsd) || 1;
-          usdArsRate = Number(data.usdArsRate) || usdArsRate;
-          minimumTopBidUsd = Number(data.minimumTopBidUsd) || minBid;
-          const defaultBidAmount = minimumTopBidUsd;
+          minBid = Number(data.minBidArs) || 1000;
+          bidStep = 1000;
+          minimumTopBidArs = Number(data.minimumTopBidArs) || minBid;
+          const defaultBidAmount = minimumTopBidArs;
           if (!bidAmountTouched && bidAmount !== defaultBidAmount) {
             bidAmount = defaultBidAmount;
             return loadBoard(currentPage);
@@ -417,7 +404,6 @@
           totalEntries = data.total || 0;
           totalPages = data.totalPages || 1;
           projectedRank = data.projectedPosition || 1;
-          // $('topAmount').textContent = fmtUsd(data.topAmountUsd || 0);
           renderBidChoice();
 
           const board = $('board');
@@ -498,7 +484,7 @@
             amount.className = 'text-right';
             const value = document.createElement('span');
             value.className = `block font-bold ${podiumStyles?.value || 'text-white/60'}`;
-            value.textContent = fmtUsd(entry.amountUsd);
+            value.textContent = fmtArs(entry.amountArs);
             const entered = document.createElement('span');
             entered.className = 'block text-xs text-white/30';
             entered.textContent = timeAgo(entry.confirmedAt);
@@ -525,7 +511,7 @@
 
         track('bid_started', {
           identity_type: identityTypeForTarget(target),
-          amount_usd: bidAmount,
+          amount_ars: bidAmount,
         });
         submitting = true;
         $('btnSubmit').disabled = true;
@@ -536,7 +522,7 @@
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               target,
-              amountUsd: bidAmount,
+              amountArs: bidAmount,
             }),
           });
           const data = await response.json();
@@ -549,7 +535,7 @@
           $('inTarget').value = '';
           updateTargetIcon();
           track('payment_modal_opened', {
-            amount_usd: data.amountUsd,
+            amount_ars: data.amountArs,
             projected_position: data.projectedPosition,
           });
           openPayModal(data);
@@ -567,22 +553,19 @@
       function openPayModal(data) {
         currentBidId = data.bidId;
         $('aliasInput').value = data.alias || 'No disponible';
-        $('payAmount').textContent = fmtUsd(data.amountUsd);
-        $('payAmountArs').textContent = `≈ ${fmtArs(data.amountArs)} ARS · Yadio`;
-        $('qrBox').className =
-          'mx-auto flex min-h-[212px] w-fit items-center justify-center rounded-2xl border border-[#ece7e4] bg-white p-4';
+        $('payAmount').textContent = fmtArs(data.amountArs);
+        $('qrBox').className = 'flex items-center justify-center min-h-[240px] w-fit mx-auto bg-white';
         $('qrBox').replaceChildren();
         if (data.qrData && window.QRCode) {
           new QRCode($('qrBox'), { text: data.qrData, width: 180, height: 180 });
         } else {
           $('qrBox').textContent = 'QR no disponible';
-          $('qrBox').className =
-            'mx-auto flex min-h-[212px] w-fit items-center justify-center rounded-2xl border border-white/10 bg-white/[0.06] px-10 text-sm text-white/40';
+          $('qrBox').className = 'flex items-center justify-center min-h-[240px] w-fit mx-auto bg-white';
         }
         $('outbidAlert').dataset.tracked = '';
         hide('outbidAlert');
         openFlex('payModal');
-        renderPaymentStatus('loader-circle', 'Esperando tu transferencia…');
+        // renderPaymentStatus('loader-circle', 'Esperando tu transferencia…');
 
         const updateCountdown = () => {
           const seconds = Math.max(0, Math.floor((data.expiresAt - Date.now()) / 1000));
@@ -603,9 +586,9 @@
             if (!response.ok) return;
             if (status.outbid && !$('outbidAlert').dataset.tracked) {
               $('outbidAlert').dataset.tracked = 'true';
-              track('bid_outbid', { amount_usd: bidAmount });
+              track('bid_outbid', { amount_ars: bidAmount });
               $('outbidAlert').querySelector('span').textContent =
-                `Te primerearon. Para quedar #1 ahora necesitás al menos ${fmtUsd(status.amountToBeatUsd)}. Podés seguir con este pago o cerrar y ofertar más alto.`;
+                `Te primerearon. Para quedar #1 ahora necesitás al menos ${fmtArs(status.amountToBeatArs)}. Podés seguir con este pago o cerrar y ofertar más alto.`;
               openFlex('outbidAlert');
               lucide.createIcons();
             }
@@ -618,7 +601,7 @@
             }
             if (status.status === 'confirmed') {
               track('bid_confirmed', {
-                amount_usd: bidAmount,
+                amount_ars: bidAmount,
                 position: status.projectedPosition,
               });
               stopTimers();
@@ -630,7 +613,7 @@
               loadBoard();
             }
             if (status.status === 'expired') {
-              track('payment_expired', { amount_usd: bidAmount });
+              track('payment_expired', { amount_ars: bidAmount });
               renderPaymentStatus('clock-3', 'El tiempo de pago terminó.', 'text-[#d66b57]');
               setTimeout(cancelPayment, 1800);
             }
@@ -658,7 +641,7 @@
         try {
           await navigator.clipboard.writeText($('aliasInput').value);
           track('payment_alias_copied');
-          renderPaymentStatus('check', 'Alias copiado, ¡a transferir!', 'text-[#5ba88d]');
+          renderPaymentStatus('check', 'Copiado, ¡a transferir!', 'text-[#5ba88d]');
         } catch (error) {
           renderPaymentStatus(
             'triangle-alert',
@@ -669,11 +652,11 @@
       }
 
       $('decreaseBid').addEventListener('click', () => {
-        track('bid_amount_adjusted', { direction: 'decrease', amount_usd: Math.max(minBid, bidAmount - bidStep) });
+        track('bid_amount_adjusted', { direction: 'decrease', amount_ars: Math.max(minBid, bidAmount - bidStep) });
         setBidAmount(-1);
       });
       $('increaseBid').addEventListener('click', () => {
-        track('bid_amount_adjusted', { direction: 'increase', amount_usd: bidAmount + bidStep });
+        track('bid_amount_adjusted', { direction: 'increase', amount_ars: bidAmount + bidStep });
         setBidAmount(1);
       });
       $('previousPage').addEventListener('click', () => {

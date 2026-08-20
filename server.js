@@ -10,15 +10,15 @@ const { appId: INSTANT_APP_ID, bidsStore, instantConfigError, isInstantConfigure
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
-const MIN_BID_USD = Math.max(1, Math.floor(Number(process.env.MIN_BID_USD || 1)));
-const BID_INCREMENT_USD = 1;
+const MIN_BID_ARS = Math.max(1_000, Math.floor(Number(process.env.MIN_BID_ARS || 1_000)));
+const BID_INCREMENT_ARS = 1_000;
 const TTL_MS = Number(process.env.PAYMENT_TTL_MINUTES || 15) * 60 * 1000;
-const YADIO_CONVERT_URL = process.env.YADIO_CONVERT_URL || 'https://api.yadio.io/convert/1/USD/ARS';
-const YADIO_RATE_CACHE_MS = Math.max(10, Number(process.env.YADIO_RATE_CACHE_SECONDS || 60)) * 1000;
 const METADATA_TIMEOUT_MS = Math.max(1, Number(process.env.METADATA_TIMEOUT_SECONDS || 5)) * 1000;
 const METADATA_MAX_BYTES = Math.max(50_000, Number(process.env.METADATA_MAX_BYTES || 500_000));
 const X_API_BASE_URL = String(process.env.X_API_BASE_URL || 'https://api.x.com').replace(/\/$/, '');
 const PAGE_SIZE = 25;
+const BID_CREATION_RATE_LIMIT = 10;
+const BID_CREATION_RATE_WINDOW_MS = 60_000;
 const PUBLIC_URL = String(process.env.PUBLIC_URL || '').replace(/\/$/, '');
 const TALO_ENVIRONMENT = String(process.env.TALO_ENVIRONMENT || 'sandbox')
   .trim()
@@ -27,8 +27,7 @@ if (!['sandbox', 'production'].includes(TALO_ENVIRONMENT)) {
   throw new Error('TALO_ENVIRONMENT debe ser sandbox o production.');
 }
 const TRUST_PROXY = process.env.TRUST_PROXY === '1';
-
-let yadioRateCache = { rate: null, fetchedAt: 0 };
+const formatArs = (value) => `$${Number(value).toLocaleString('es-AR', { maximumFractionDigits: 0 })}`;
 
 const store = bidsStore;
 const pendingBids = new Map();
@@ -65,7 +64,14 @@ function rateLimit(max, windowMs) {
     }
     entry.count += 1;
     hits.set(key, entry);
-    if (entry.count > max) return res.status(429).json({ error: 'Pará la mano, demasiados requests.' });
+    if (entry.count > max) {
+      const retryAfterSeconds = Math.max(1, Math.ceil((entry.reset - now) / 1000));
+      res.setHeader('Retry-After', String(retryAfterSeconds));
+      return res.status(429).json({
+        error: `Demasiados intentos. Esperá ${retryAfterSeconds} segundos y probá de nuevo.`,
+        retryAfterSeconds,
+      });
+    }
     next();
   };
 }
@@ -359,48 +365,25 @@ async function getConfirmedBids() {
 
 // La posición se proyecta sólo contra pagos confirmados: una orden pendiente
 // no ocupa un puesto hasta que Talo confirma el pago.
-async function projectedPosition(amountUsd) {
-  return 1 + (await getConfirmedBids()).filter((bid) => bid.amount >= amountUsd).length;
+async function projectedPosition(amountArs) {
+  return 1 + (await getConfirmedBids()).filter((bid) => bid.amount >= amountArs).length;
 }
 
 async function currentPosition(bid) {
-  if (pendingBids.has(bid.id)) return projectedPosition(bid.amountUsd);
+  if (pendingBids.has(bid.id)) return projectedPosition(bid.amountArs);
   return (await getConfirmedBids()).findIndex((entry) => entry.id === bid.id) + 1;
 }
 
-async function minimumTopBidUsd() {
-  const topAmountUsd = (await getConfirmedBids())[0]?.amount || 0;
-  return Math.max(MIN_BID_USD, topAmountUsd + BID_INCREMENT_USD);
-}
-
-async function getUsdArsRate() {
-  if (yadioRateCache.rate && Date.now() - yadioRateCache.fetchedAt < YADIO_RATE_CACHE_MS) {
-    return yadioRateCache.rate;
-  }
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 5_000);
-  try {
-    const response = await fetch(YADIO_CONVERT_URL, {
-      headers: { accept: 'application/json' },
-      signal: controller.signal,
-    });
-    if (!response.ok) throw new Error(`Yadio respondió ${response.status}.`);
-    const payload = await response.json();
-    const rate = Number(payload.result ?? payload.rate ?? payload.ARS ?? payload.data?.result ?? payload.data?.rate);
-    if (!Number.isFinite(rate) || rate <= 0) throw new Error('Yadio devolvió una cotización inválida.');
-    yadioRateCache = { rate, fetchedAt: Date.now() };
-    return rate;
-  } finally {
-    clearTimeout(timeout);
-  }
+async function minimumTopBidArs() {
+  const topAmountArs = (await getConfirmedBids())[0]?.amount || 0;
+  return Math.max(MIN_BID_ARS, topAmountArs + BID_INCREMENT_ARS);
 }
 
 async function confirmBid(bid) {
   if (!pendingBids.has(bid.id)) return store.get(bid.id);
   const confirmedBid = {
     id: bid.id,
-    amount: bid.amountUsd,
+    amount: bid.amountArs,
     createAt: Date.now(),
     description: bid.description,
     name: bid.displayName,
@@ -581,7 +564,6 @@ app.get('/api/analytics/summary', rateLimit(30, 60_000), async (req, res) => {
 app.get('/api/leaderboard', async (req, res) => {
   try {
     ensureInstantConfigured();
-    const usdArsRate = await getUsdArsRate();
     await expireOldBids();
     const allEntries = await getConfirmedBids();
     const requestedPage = Number.parseInt(req.query.page, 10);
@@ -591,19 +573,18 @@ app.get('/api/leaderboard', async (req, res) => {
     const safePage = Math.min(page, totalPages);
     const pageStart = (safePage - 1) * PAGE_SIZE;
     const entries = allEntries.slice(pageStart, pageStart + PAGE_SIZE);
-    const requestedAmountUsd = Number(req.query.amountUsd ?? req.query.amount);
-    const topAmountUsd = allEntries[0]?.amount || 0;
+    const requestedAmountArs = Number(req.query.amountArs ?? req.query.amount);
+    const topAmountArs = allEntries[0]?.amount || 0;
     res.json({
-      minBidUsd: MIN_BID_USD,
-      minimumTopBidUsd: await minimumTopBidUsd(),
-      topAmountUsd,
-      usdArsRate,
+      minBidArs: MIN_BID_ARS,
+      minimumTopBidArs: await minimumTopBidArs(),
+      topAmountArs,
       visitors24h: (await getVisitors24h())?.visitors24h ?? null,
       page: safePage,
       pageSize: PAGE_SIZE,
       total,
       totalPages,
-      projectedPosition: Number.isFinite(requestedAmountUsd) ? await projectedPosition(requestedAmountUsd) : null,
+      projectedPosition: Number.isFinite(requestedAmountArs) ? await projectedPosition(requestedAmountArs) : null,
       entries: entries.map((bid, index) => ({
         position: pageStart + index + 1,
         identityType: bid.type,
@@ -613,8 +594,7 @@ app.get('/api/leaderboard', async (req, res) => {
         description: bid.description,
         url: bid.sourceUrl,
         imageUrl: bid.imageUrl,
-        amountUsd: bid.amount,
-        amountUsdCents: bid.amount * 100,
+        amountArs: bid.amount,
         positionAtPayment: pageStart + index + 1,
         confirmedAt: bid.createAt,
         type: bid.type,
@@ -630,28 +610,26 @@ app.get('/api/leaderboard', async (req, res) => {
   }
 });
 
-app.post('/api/bids', rateLimit(5, 60_000), async (req, res) => {
+app.post('/api/bids', rateLimit(BID_CREATION_RATE_LIMIT, BID_CREATION_RATE_WINDOW_MS), async (req, res) => {
   let bid;
   let paymentCreated = false;
   try {
     ensureInstantConfigured();
     await expireOldBids();
-    const { target, amountUsd: rawAmountUsd, amount } = req.body || {};
+    const { target, amountArs: rawAmountArs, amount } = req.body || {};
     const normalizedTarget = normalizeTarget(target);
-    const amountUsd = Math.floor(Number(rawAmountUsd ?? amount));
-    const requiredBidUsd = MIN_BID_USD;
+    const amountArs = Math.floor(Number(rawAmountArs ?? amount));
+    const requiredBidArs = MIN_BID_ARS;
 
-    if (!Number.isSafeInteger(amountUsd) || amountUsd < requiredBidUsd) {
+    if (!Number.isSafeInteger(amountArs) || amountArs < requiredBidArs || amountArs % BID_INCREMENT_ARS !== 0) {
       return res.status(400).json({
-        error: `El monto mínimo para entrar es US$${requiredBidUsd}.`,
-        requiredBidUsd,
+        error: `El monto mínimo para entrar es ${formatArs(requiredBidArs)} y las pujas avanzan de a ${formatArs(BID_INCREMENT_ARS)}.`,
+        requiredBidArs,
       });
     }
-    if (amountUsd > 1_000_000) return res.status(400).json({ error: 'Monto fuera de rango.' });
+    if (amountArs > 1_000_000_000) return res.status(400).json({ error: 'Monto fuera de rango.' });
 
     const metadata = await resolveTargetMetadata(normalizedTarget);
-    const usdArsRate = await getUsdArsRate();
-    const amountArs = Math.max(1, Math.round(amountUsd * usdArsRate));
     const displayName = normalizedTarget.label;
 
     const id = crypto.randomUUID();
@@ -672,22 +650,20 @@ app.post('/api/bids', rateLimit(5, 60_000), async (req, res) => {
       title: displayName,
       description: metadata.description,
       url: metadata.url,
-      amountUsd,
       amountArs,
-      usdArsRate,
       status: 'pending',
       paymentStatus: 'PENDING',
       createdAt: Date.now(),
       expiresAt: Date.now() + TTL_MS,
       paymentId: null,
-      initialProjectedPosition: await projectedPosition(amountUsd),
+      initialProjectedPosition: await projectedPosition(amountArs),
     };
     pendingBids.set(id, bid);
 
     const payment = await createTaloPayment({
       amountArs,
       externalId: id,
-      motive: `Puja ${displayName} - US$${amountUsd}`,
+      motive: `Puja ${displayName} - ${formatArs(amountArs)}`,
     });
     paymentCreated = true;
     const providerExpiresAt = payment.expiresAt && payment.expiresAt > Date.now() ? payment.expiresAt : null;
@@ -706,9 +682,7 @@ app.post('/api/bids', rateLimit(5, 60_000), async (req, res) => {
       cvu: payment.cvu,
       qrData: payment.qrData,
       paymentUrl: payment.paymentUrl,
-      amountUsd,
       amountArs,
-      usdArsRate,
       expiresAt: bid.expiresAt,
       projectedPosition: bid.initialProjectedPosition,
     });
@@ -747,14 +721,14 @@ app.get('/api/bids/:id/status', rateLimit(60, 60_000), async (req, res) => {
 
     const pending = pendingBids.has(bid.id);
     const position = await currentPosition(bid);
-    const topAmountUsd = (await getConfirmedBids())[0]?.amount || 0;
+    const topAmountArs = (await getConfirmedBids())[0]?.amount || 0;
     return res.json({
       status: pending ? bid.status : 'confirmed',
       paymentStatus: pending ? bid.paymentStatus : providerPayment?.paymentStatus || 'SUCCESS',
       secondsLeft: pending ? Math.max(0, Math.floor((bid.expiresAt - Date.now()) / 1000)) : 0,
       projectedPosition: position,
       outbid: pending && position > bid.initialProjectedPosition,
-      amountToBeatUsd: topAmountUsd + BID_INCREMENT_USD,
+      amountToBeatArs: topAmountArs + BID_INCREMENT_ARS,
     });
   } catch (error) {
     if (error.message.includes('InstantDB no está configurado')) return res.status(503).json({ error: error.message });
