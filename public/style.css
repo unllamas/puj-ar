@@ -25,8 +25,8 @@
 }
 .btn:disabled,
 .btn[aria-disabled='true'] {
+  background: hsl(0, 0%, 10%);
   cursor: not-allowed;
-  opacity: 0.55;
 }
 .btn-primary {
   background: hsl(224, 100%, 55%);

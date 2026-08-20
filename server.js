@@ -6,12 +6,7 @@ const express = require('express');
 const net = require('net');
 const path = require('path');
 const { getClientConfig: getUmamiClientConfig, getVisitors24h } = require('./umami');
-const {
-  appId: INSTANT_APP_ID,
-  bidsStore,
-  instantConfigError,
-  isInstantConfigured,
-} = require('./instant-db');
+const { appId: INSTANT_APP_ID, bidsStore, instantConfigError, isInstantConfigured } = require('./instant-db');
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
@@ -124,7 +119,8 @@ function handleFromXUrl(target) {
 function targetFallbackMetadata(normalizedTarget) {
   return {
     title: normalizedTarget.label,
-    description: normalizedTarget.type === 'x' ? `Perfil de ${normalizedTarget.label}` : `Sitio web: ${normalizedTarget.label}`,
+    description:
+      normalizedTarget.type === 'x' ? `Perfil de ${normalizedTarget.label}` : `Sitio web: ${normalizedTarget.label}`,
     imageUrl: normalizedTarget.type === 'website' ? websiteFaviconUrl(normalizedTarget.url) : null,
     url: normalizedTarget.url,
   };
@@ -158,14 +154,18 @@ function extractPageMetadata(html, pageUrl, fallback) {
     const content = htmlAttribute(tag, 'content');
     if (!key || !content) continue;
     if (['og:title', 'twitter:title'].includes(key) && !metadata.title) metadata.title = metadataText(content, 120);
-    if (['og:description', 'twitter:description', 'description'].includes(key) && !metadata.description) metadata.description = metadataText(content, 240);
-    if (['og:image', 'twitter:image', 'twitter:image:src'].includes(key) && !metadata.imageUrl) metadata.imageUrl = content;
+    if (['og:description', 'twitter:description', 'description'].includes(key) && !metadata.description)
+      metadata.description = metadataText(content, 240);
+    if (['og:image', 'twitter:image', 'twitter:image:src'].includes(key) && !metadata.imageUrl)
+      metadata.imageUrl = content;
   }
 
   const titleTag = html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1];
   if (!metadata.title && titleTag) metadata.title = metadataText(titleTag, 120);
 
-  const canonicalTag = (html.match(/<link\b[^>]*>/gi) || []).find((tag) => htmlAttribute(tag, 'rel').toLowerCase().split(/\s+/).includes('canonical'));
+  const canonicalTag = (html.match(/<link\b[^>]*>/gi) || []).find((tag) =>
+    htmlAttribute(tag, 'rel').toLowerCase().split(/\s+/).includes('canonical'),
+  );
   const canonical = canonicalTag ? htmlAttribute(canonicalTag, 'href') : '';
   const imageUrl = metadata.imageUrl ? new URL(metadata.imageUrl, pageUrl).href : null;
   const canonicalUrl = canonical ? new URL(canonical, pageUrl).href : pageUrl;
@@ -181,11 +181,20 @@ function extractPageMetadata(html, pageUrl, fallback) {
 function isPrivateAddress(address) {
   if (net.isIPv4(address)) {
     const [a, b] = address.split('.').map(Number);
-    return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+    return (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168)
+    );
   }
 
   const value = String(address).toLowerCase();
-  return value === '::' || value === '::1' || value.startsWith('fc') || value.startsWith('fd') || value.startsWith('fe80:');
+  return (
+    value === '::' || value === '::1' || value.startsWith('fc') || value.startsWith('fd') || value.startsWith('fe80:')
+  );
 }
 
 async function assertPublicUrl(rawUrl) {
@@ -341,8 +350,7 @@ function normalizeTarget(rawTarget) {
 }
 
 async function getConfirmedBids() {
-  return (await store.list())
-    .sort((a, b) => b.amount - a.amount || a.createAt - b.createAt);
+  return (await store.list()).sort((a, b) => b.amount - a.amount || a.createAt - b.createAt);
 }
 
 // La posición se proyecta sólo contra pagos confirmados: una orden pendiente
@@ -718,7 +726,7 @@ app.get('/api/bids/:id/status', rateLimit(60, 60_000), async (req, res) => {
   try {
     ensureInstantConfigured();
     await expireOldBids();
-    const bid = pendingBids.get(req.params.id) || await store.get(req.params.id);
+    const bid = pendingBids.get(req.params.id) || (await store.get(req.params.id));
     if (!bid) return res.status(404).json({ error: 'No existe esa puja.' });
 
     const pending = pendingBids.has(bid.id);

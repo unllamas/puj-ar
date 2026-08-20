@@ -45,14 +45,13 @@
           <div class="absolute inset-0 -z-10 bg-[radial-gradient(circle_at_center,transparent_0%,#080808_64%)]"></div>
 
           <div class="relative z-10 flex flex-col items-center gap-8 w-full max-w-2xl mx-auto px-2 text-center">
-            <div class="flex items-center gap-2 text-xs font-medium uppercase tracking-[0.24em] text-white">
+            <!-- <div class="flex items-center gap-2 text-xs font-medium uppercase tracking-[0.24em] text-white">
               <span class="size-2 rounded-full bg-[#003de6] shadow-[0_0_12px_#003de6]"></span>
               Ranking público · Argentina
-            </div>
-            <h1 class="text-7xl md:text-8xl font-semibold leading-[0.94] tracking-[-0.065em] text-white">
-              El puesto <span class="text-neutral-500">#1</span>
-              no se pide.
-              <span class="text-neutral-500">Se paga.</span>
+            </div> -->
+            <h1 class="text-5xl md:text-7xl font-semibold leading-[0.94] tracking-[-0.065em] text-white">
+              Supera la oferta de tu competencia
+              <span class="text-[#003de6]"> para llegar a la cima.</span>
             </h1>
 
             <!-- <p id="como-funciona" class="max-w-md text-[15px] leading-7 text-white/60 sm:text-[16px]">
@@ -109,10 +108,10 @@
                 <button id="btnSubmit" type="submit" class="btn btn-md btn-primary w-full md:w-auto">Pujar</button>
               </div>
             </form>
-            <p id="formError" class="mt-3 hidden w-full max-w-2xl text-sm text-red-300"></p>
-            <p class="mt-4 max-w-xl text-xs text-white/35">
+            <p id="formError" class="hidden w-full text-sm text-red-300"></p>
+            <!-- <p class="mt-4 max-w-xl text-xs text-white/35">
               La foto, el nombre y la descripción se obtienen automáticamente del sitio o perfil de X.
-            </p>
+            </p> -->
           </div>
         </section>
 
@@ -159,12 +158,9 @@
     </div>
 
     <!-- MODAL DE PAGO -->
-    <div
-      id="payModal"
-      class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 p-4 backdrop-blur-[2px]"
-    >
+    <div id="payModal" class="hidden fixed inset-0 z-50 items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
       <div
-        class="w-full max-w-md space-y-4 rounded-2xl border border-white/15 bg-[#111] p-6 text-center text-white shadow-2xl shadow-black"
+        class="flex flex-col gap-4 w-full max-w-md rounded-2xl bg-black p-6 text-center text-white shadow-2xl shadow-black"
       >
         <div class="flex items-center justify-between">
           <h2 class="flex items-center gap-2 text-lg font-bold text-white">
@@ -228,10 +224,10 @@
     <!-- MODAL DE ÉXITO -->
     <div
       id="successModal"
-      class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 p-4 backdrop-blur-[2px]"
+      class="hidden fixed inset-0 z-50 items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
     >
       <div
-        class="w-full max-w-sm space-y-3 rounded-2xl border border-white/15 bg-[#111] p-8 text-center text-white shadow-2xl shadow-black"
+        class="flex flex-col gap-4 w-full max-w-md rounded-2xl bg-black p-6 text-center text-white shadow-2xl shadow-black"
       >
         <i data-lucide="party-popper" class="mx-auto h-12 w-12 text-white"></i>
         <h2 class="text-xl font-bold text-white">¡Pago confirmado!</h2>
@@ -566,7 +562,7 @@
         } finally {
           submitting = false;
           $('btnSubmit').disabled = false;
-          $('btnSubmit').textContent = 'Primerear';
+          $('btnSubmit').textContent = 'Pujar';
         }
       }
 
