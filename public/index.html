@@ -307,6 +307,7 @@
       let targetLookupData = null;
       let targetLookupFetchedAt = 0;
       let targetExistingAmountArs = null;
+      let targetInputRevision = 0;
       let boardRequestController = null;
 
       const $ = (id) => document.getElementById(id);
@@ -473,6 +474,7 @@
         targetLookupKey = lookupKey;
 
         const requestId = targetLookupRequestId;
+        const inputRevision = targetInputRevision;
         targetLookupTimer = setTimeout(async () => {
           targetLookupTimer = null;
           const controller = new AbortController();
@@ -480,7 +482,8 @@
           try {
             const query = new URLSearchParams({ target: value, amountArs: String(lookupAmountArs) });
             const response = await fetch(`/api/bids/lookup?${query}`, { signal: controller.signal });
-            if (!response.ok || requestId !== targetLookupRequestId) return;
+            if (!response.ok || requestId !== targetLookupRequestId || inputRevision !== targetInputRevision) return;
+            if ($('inTarget').value.trim() !== value) return;
             targetLookupData = await response.json();
             targetLookupFetchedAt = Date.now();
             const amountWasAdjusted = syncBidAmountWithExistingTarget(targetLookupData);
@@ -496,7 +499,12 @@
 
       function updateTargetIcon() {
         const value = $('inTarget').value.trim();
+        targetInputRevision += 1;
         targetExistingAmountArs = null;
+        bidAmount = Math.max(minBid, Number.isSafeInteger(minimumTopBidArs) ? minimumTopBidArs : minBid);
+        bidAmountTouched = false;
+        $('bidAmount').textContent = fmtArs(bidAmount);
+        $('decreaseBid').disabled = bidAmount <= minBid;
         faviconRequestId += 1;
         const requestId = faviconRequestId;
         clearTimeout(faviconTimer);
@@ -504,6 +512,9 @@
         if (!value) {
           renderGlobeIcon();
           clearTargetBidHint();
+          bidAmount = Math.max(minBid, minimumTopBidArs);
+          $('bidAmount').textContent = fmtArs(bidAmount);
+          $('decreaseBid').disabled = bidAmount <= minBid;
           return;
         }
         if (value.startsWith('@')) {
@@ -533,6 +544,40 @@
         bidAmount = Math.max(minBid, bidAmount + delta * bidStep);
         renderBidChoice();
         loadBoard(currentPage);
+      }
+
+      async function validateTargetBeforeSubmit(target) {
+        clearTimeout(targetLookupTimer);
+        targetLookupController?.abort();
+        targetLookupController = null;
+        targetLookupRequestId += 1;
+        const requestId = targetLookupRequestId;
+        const inputRevision = targetInputRevision;
+        const lookupAmountArs = selectedFinalAmountArs();
+        const query = new URLSearchParams({ target, amountArs: String(lookupAmountArs) });
+        const controller = new AbortController();
+        targetLookupController = controller;
+
+        try {
+          const response = await fetch(`/api/bids/lookup?${query}`, { signal: controller.signal });
+          if (!response.ok) throw new Error('No pudimos validar ese destino.');
+          const data = await response.json();
+          if (
+            requestId !== targetLookupRequestId ||
+            inputRevision !== targetInputRevision ||
+            $('inTarget').value.trim() !== target
+          ) {
+            throw new Error('El destino cambió mientras se validaba.');
+          }
+          targetLookupData = data;
+          targetLookupFetchedAt = Date.now();
+          syncBidAmountWithExistingTarget(data);
+          targetLookupKey = `${target.toLowerCase()}::${selectedFinalAmountArs()}`;
+          renderBidChoice();
+          return selectedFinalAmountArs();
+        } finally {
+          if (targetLookupController === controller) targetLookupController = null;
+        }
       }
 
       function setPaymentOverlay(mode = 'hidden', message = '') {
@@ -719,7 +764,15 @@
           return;
         }
 
-        const finalAmountArs = selectedFinalAmountArs();
+        let finalAmountArs;
+        try {
+          finalAmountArs = await validateTargetBeforeSubmit(target);
+        } catch (error) {
+          if (error.name === 'AbortError') return;
+          $('formError').textContent = error.message || 'No pudimos validar ese destino. Probá de nuevo.';
+          show('formError');
+          return;
+        }
         track('bid_started', {
           identity_type: identityTypeForTarget(target),
           amount_ars: bidAmount,
