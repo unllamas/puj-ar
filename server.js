@@ -5,7 +5,7 @@ const dns = require('dns').promises;
 const express = require('express');
 const net = require('net');
 const path = require('path');
-const { getClientConfig: getUmamiClientConfig, getVisitors24h } = require('./umami');
+const { getClientConfig: getAnalyticsClientConfig } = require('./analytics');
 const { appId: INSTANT_APP_ID, bidsStore, instantConfigError, isInstantConfigured } = require('./instant-db');
 
 const app = express();
@@ -620,22 +620,16 @@ app.use(express.static(path.join(__dirname, 'public')));
 app.get('/api/config', (req, res) => {
   res.json({
     instantAppId: INSTANT_APP_ID || null,
-    umami: getUmamiClientConfig(),
+    analytics: getAnalyticsClientConfig(),
     mockPaymentEnabled: TALO_ENVIRONMENT === 'sandbox',
   });
-});
-
-app.get('/api/analytics/summary', rateLimit(30, 60_000), async (req, res) => {
-  const summary = await getVisitors24h();
-  if (!summary) return res.status(503).json({ error: 'Analytics todavía no está configurado.' });
-  return res.json({ provider: 'umami', ...summary });
 });
 
 app.get('/api/leaderboard', async (req, res) => {
   try {
     ensureInstantConfigured();
     await expireOldBids();
-    const [allEntries, visitorSummary] = await Promise.all([getConfirmedBids(), getVisitors24h()]);
+    const allEntries = await getConfirmedBids();
     const requestedPage = Number.parseInt(req.query.page, 10);
     const page = Number.isInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
     const total = allEntries.length;
@@ -649,7 +643,7 @@ app.get('/api/leaderboard', async (req, res) => {
       minBidArs: MIN_BID_ARS,
       minimumTopBidArs: minimumTopBidArsFromBids(allEntries),
       topAmountArs,
-      visitors24h: visitorSummary?.visitors24h ?? null,
+      visitors24h: null,
       page: safePage,
       pageSize: PAGE_SIZE,
       total,

@@ -19,7 +19,7 @@ Ranking argentino de sitios y perfiles de X/Twitter. Una persona ingresa una URL
 | Verificación real de pagos | ✅ Integrada | Webhook + consulta autenticada a Talo; requiere credenciales y URL HTTPS pública. |
 | Base de datos | ✅ Integración lista | `bids` es la fuente única del ranking; los visitantes ya no se guardan en InstantDB. |
 | Autenticación de usuarios | ⏳ Pendiente | No es necesaria para el MVP de puja rápida, pero será necesaria para administración y disputas. |
-| Analytics | ✅ Umami integrado | Umami registra pageviews y eventos; los visitantes no se persisten ni se muestran desde InstantDB. |
+| Analytics | ✅ PostHog integrado | PostHog registra pageviews y eventos; los visitantes no se persisten ni se muestran desde InstantDB. |
 
 ## Flujos funcionales
 
@@ -135,7 +135,7 @@ No se guardan estados de pago, alias, CVU, QR, posiciones calculadas ni títulos
 
 ### Visitantes y analytics
 
-Los visitantes no se guardan en InstantDB ni se muestran desde el ranking. Umami administra pageviews y eventos de forma independiente.
+Los visitantes no se guardan en InstantDB ni se muestran desde el ranking. PostHog administra pageviews y eventos de forma independiente.
 
 ### Registro de ranking
 
@@ -158,24 +158,23 @@ El #1 siempre es `bids[0]` después de ordenar por `amount DESC, createAt ASC`. 
 
 ## Integraciones
 
-### Umami — ✅ Integrado
+### PostHog — ✅ Integrado
 
-Umami se utiliza como fuente de analytics, no como base de datos de negocio.
+PostHog se utiliza como fuente de analytics, no como base de datos de negocio.
 
 #### Tracking del navegador
 
-`public/umami-client.js` carga el tracker sólo cuando existe `UMAMI_WEBSITE_ID`. Umami registra automáticamente el pageview y recibe los eventos de producto definidos más abajo. Se envían `data-do-not-track="true"`, `data-exclude-search="true"` y `data-exclude-hash="true"` para no incorporar query strings o hashes innecesarios.
+`public/analytics-client.js` carga el tracker de PostHog sólo cuando existe `POSTHOG_KEY`. PostHog registra automáticamente el pageview y recibe los eventos de producto definidos más abajo. El host está fijo en `https://us.i.posthog.com` para mantener una sola variable de entorno.
 
 #### Variables
 
 ```env
-UMAMI_WEBSITE_ID=
-UMAMI_API_KEY=
+POSTHOG_KEY=phc_XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
 ```
 
-El `UMAMI_WEBSITE_ID` puede viajar al frontend porque es el identificador público del tracker. `UMAMI_API_KEY` se utiliza únicamente en el backend para consultar estadísticas agregadas y nunca se envía al navegador. Esta integración usa Umami Cloud; no se agregan URLs ni parámetros adicionales.
+La Project API Key (`phc_...`) está diseñada para usarse en el navegador. No se agregan Personal API Keys ni credenciales privadas al frontend.
 
-Si `UMAMI_API_KEY` no está configurada, el backend no consulta estadísticas y el contador de visitantes permanece oculto en la UI.
+Si `POSTHOG_KEY` no está configurado, no se carga ningún tracker y el contador de visitantes permanece oculto en la UI. La consulta server-side de métricas de PostHog queda fuera de esta integración mínima porque requeriría una credencial privada adicional.
 
 #### Eventos implementados
 
@@ -207,7 +206,7 @@ Todavía no se implementan porque necesitan decisiones de producto o de backend:
 
 #### Funnels recomendados
 
-Los funnels se pueden crear en el panel de Umami usando los eventos anteriores. No hace falta crear otra tabla ni guardar estados en InstantDB.
+Los funnels se pueden crear en el panel de PostHog usando los eventos anteriores. No hace falta crear otra tabla ni guardar estados en InstantDB.
 
 **Funnel principal: de visita a puja confirmada**
 
@@ -254,7 +253,7 @@ bid_started
 → bid_confirmed
 ```
 
-En Umami también se pueden segmentar estos funnels por `identity_type` (`x` o `website`) y por `amount_ars`.
+En PostHog también se pueden segmentar estos funnels por `identity_type` (`x` o `website`) y por `amount_ars`.
 
 ### Talo Pay — ✅ Integrado con selector de ambiente
 
@@ -323,11 +322,7 @@ Query params:
 
 Devuelve `pageSize: 25`, total, páginas, mínimo general, mínimo para #1 y las entradas confirmadas, incluyendo `confirmedAt` para mostrar hace cuánto se confirmó cada puja.
 
-Si `UMAMI_API_KEY` está configurada, también devuelve `visitors24h`. Si no está configurada o Umami no responde, devuelve `visitors24h: null` y la UI oculta el contador.
-
-### `GET /api/analytics/summary`
-
-Consulta Umami server-side y devuelve únicamente `visitors24h` y `updatedAt`. Requiere `UMAMI_WEBSITE_ID` y `UMAMI_API_KEY`.
+El campo `visitors24h` se mantiene como `null` porque esta integración sólo usa la Project API Key pública de PostHog; consultar métricas server-side requeriría una credencial privada adicional. Por eso la UI oculta el contador cuando no hay un valor disponible.
 
 ### `POST /api/bids`
 
@@ -362,8 +357,8 @@ Recibe eventos de Talo. Si existe `TALO_WEBHOOK_SECRET`, valida HMAC antes de co
 - Headers de seguridad HTTP y respuestas API sin cache.
 - Sanitización de texto y validación de URLs.
 - Resolver de metadata con timeout, límite de bytes, redirects limitados y bloqueo de IPs privadas para reducir SSRF.
-- El frontend sólo recibe el website id público de Umami.
-- El frontend no envía a Umami target, alias, CVU, payment ID ni URLs introducidas por el usuario.
+- El frontend sólo recibe la Project API Key pública de PostHog.
+- El frontend no envía a PostHog target, alias, CVU, payment ID ni URLs introducidas por el usuario.
 
 ## Variables de entorno
 
@@ -388,8 +383,7 @@ TRUST_PROXY=0
 PAYMENT_TTL_MINUTES=15
 PORT=3000
 
-UMAMI_WEBSITE_ID=
-UMAMI_API_KEY=
+POSTHOG_KEY=
 INSTANT_APP_ID=
 INSTANT_APP_ADMIN_TOKEN=
 ```
@@ -402,7 +396,7 @@ cp .env.example .env
 pnpm dev
 ```
 
-Con `INSTANT_APP_ID` e `INSTANT_APP_ADMIN_TOKEN` completos, el servidor persiste pujas confirmadas en InstantDB. Sin esas variables, la API de ranking responde `503` para evitar volver silenciosamente a datos temporales. Umami es independiente de InstantDB: si falta la API key, el tracker puede registrar eventos pero el contador de visitantes permanece oculto.
+Con `INSTANT_APP_ID` e `INSTANT_APP_ADMIN_TOKEN` completos, el servidor persiste pujas confirmadas en InstantDB. Sin esas variables, la API de ranking responde `503` para evitar volver silenciosamente a datos temporales. PostHog es independiente de InstantDB: si falta `POSTHOG_KEY`, no se carga el tracker y el contador de visitantes permanece oculto.
 
 ## Prueba de persistencia con Talo Sandbox
 
@@ -521,9 +515,9 @@ La entrada confirmada aparecerá ordenada por `amountArs` en la respuesta de la 
 - [ ] Agregar cache persistente de metadata con fecha de actualización.
 - [ ] Definir qué hacer si un sitio no publica Open Graph o cambia su metadata después del pago.
 - [ ] Incorporar dashboard administrativo para revisar pagos y pujas.
-- [x] Integrar Umami para pageviews y eventos de producto.
+- [x] Integrar PostHog para pageviews y eventos de producto.
 - [x] Instrumentar eventos principales de puja, pago y ranking.
-- [ ] Crear los funnels recomendados en el panel de Umami y validar tasas reales.
+- [ ] Crear los funnels recomendados en el panel de PostHog y validar tasas reales.
 
 ### P2 — Producto
 
@@ -539,11 +533,12 @@ La entrada confirmada aparecerá ordenada por `amountArs` en la respuesta de la 
 .
 ├── public/
 │   ├── index.html        # UI, ranking, paginación, modales y eventos
-│   ├── umami-client.js   # Carga condicional del tracker y cola de eventos
+│   ├── analytics-client.js # Carga condicional de PostHog y cola de eventos
 │   └── assets/            # Imágenes ASCII del hero y footer
 ├── instant.schema.ts     # Schema reducido de bids
 ├── instant.perms.ts     # Lectura pública de bids; escrituras sólo backend
 ├── instant-db.js        # Adaptadores del Admin SDK
+├── analytics.js         # Configuración server-side de la Project API Key pública
 ├── server.js             # API, lógica de ranking, metadata y Talo
 ├── .env.example         # Configuración documentada
 ├── package.json

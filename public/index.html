@@ -29,14 +29,14 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://unpkg.com/lucide@latest"></script>
     <script src="https://cdn.jsdelivr.net/gh/davidshimjs/qrcodejs/qrcode.min.js"></script>
-    <script src="/umami-client.js"></script>
+    <script src="/analytics-client.js"></script>
 
     <!-- Styles -->
     <link rel="stylesheet" href="/style.css" />
   </head>
   <body class="relative min-h-screen bg-black font-sans text-white antialiased selection:bg-white selection:text-black">
-    <div class="min-h-screen overflow-hidden bg-[radial-gradient(circle_at_50%_-20%,#262626_0%,#000_48%,#050505_100%)]">
-      <header class="absolute inset-x-0 top-0 z-20 mx-auto max-w-2xl px-2">
+    <div class="relative overflow-hidden flex flex-col gap-8 min-h-screen">
+      <header class="absolute inset-x-0 top-0 z-20 max-w-2xl mx-auto px-2">
         <nav class="flex items-center justify-center h-20">
           <a href="/" class="flex items-center gap-2 text-2xl font-bold text-white">
             <span>puj<span class="text-[#5b8cff]">.ar</span></span>
@@ -53,110 +53,109 @@
         </div>
       </header>
 
-      <main class="">
-        <section class="overflow-hidden relative isolate flex items-center justify-center min-h-screen px-5 pt-24">
-          <img
-            src="/assets/hero-buenos-aires-ascii.png"
-            alt="Buenos Aires en arte ASCII"
-            class="absolute -top-20 inset-0 -z-20 h-full w-full object-cover object-center opacity-[0.55] grayscale"
-          />
-          <div class="absolute inset-0 -z-10 bg-gradient-to-b from-[#000]/55 via-[#000]/60 to-[#000]"></div>
-          <div class="absolute inset-0 -z-10 bg-[radial-gradient(circle_at_center,transparent_0%,#000_64%)]"></div>
+      <section class="relative isolate flex items-center justify-center px-5 pt-40">
+        <img
+          src="/assets/hero-buenos-aires-ascii.png"
+          alt="Buenos Aires en arte ASCII"
+          class="absolute inset-0 -z-20 h-full w-full object-cover object-center opacity-[0.55] grayscale"
+        />
+        <div class="absolute inset-0 -z-10 bg-gradient-to-b from-[#000]/55 via-[#000]/60 to-[#000]"></div>
+        <div class="absolute inset-0 -z-10 bg-[radial-gradient(circle_at_center,transparent_0%,#000_64%)]"></div>
 
-          <div class="relative z-10 flex flex-col items-center gap-8 w-full max-w-2xl mx-auto px-2 text-center">
-            <!-- <div class="flex items-center gap-2 text-xs font-medium uppercase tracking-[0.24em] text-white">
-              <span class="size-2 rounded-full bg-[#003de6] shadow-[0_0_12px_#003de6]"></span>
-              Ranking público · Argentina
-            </div> -->
-            <h1 class="text-5xl md:text-7xl font-semibold leading-[0.94] tracking-[-0.065em] text-white">
-              El que puja y empuja
-              <span class="text-[#5b8cff]"> está primero, corta.</span>
-            </h1>
+        <div class="relative z-10 flex flex-col items-center gap-8 w-full max-w-2xl mx-auto px-2 text-center">
+          <!-- <div class="flex items-center gap-2 text-xs font-medium uppercase tracking-[0.24em] text-white">
+            <span class="size-2 rounded-full bg-[#003de6] shadow-[0_0_12px_#003de6]"></span>
+            Ranking público · Argentina
+          </div> -->
+          <h1 class="text-5xl md:text-7xl font-semibold leading-[0.94] tracking-[-0.065em] text-white">
+            El que puja y empuja
+            <span class="text-[#5b8cff]"> está primero, corta.</span>
+          </h1>
 
-            <!-- <p id="como-funciona" class="max-w-md text-[15px] leading-7 text-white/60 sm:text-[16px]">
-              Poné tu sitio o tu perfil de X en el mapa. Tu oferta define dónde aparecés y cuánto cuesta destronar al
-              que está arriba.
-            </p> -->
+          <!-- <p id="como-funciona" class="max-w-md text-[15px] leading-7 text-white/60 sm:text-[16px]">
+            Poné tu sitio o tu perfil de X en el mapa. Tu oferta define dónde aparecés y cuánto cuesta destronar al
+            que está arriba.
+          </p> -->
 
-            <div class="flex flex-col gap-4 w-full max-w-2xl">
-              <h2
-                class="flex flex-wrap items-center justify-center gap-2 text-3xl sm:text-4xl font-semibold tracking-[-0.05em] text-white"
+          <div class="flex flex-col gap-4 w-full max-w-2xl">
+            <h2
+              class="flex flex-wrap items-center justify-center gap-2 text-3xl sm:text-4xl font-semibold tracking-[-0.05em] text-white"
+            >
+              <span
+                >Reclamá el <span class="text-[#5b8cff]">#<span id="claimPosition">1</span></span> por</span
               >
-                <span
-                  >Reclamá el <span class="text-[#5b8cff]">#<span id="claimPosition">1</span></span> por</span
-                >
-                <div class="flex items-center gap-2">
-                  <button id="decreaseBid" type="button" aria-label="Bajar monto" class="btn btn-icon btn-secondary">
-                    <i data-lucide="minus" class="size-4"></i>
-                  </button>
-                  <span id="bidAmount" class="text-white">$1.000</span>
-                  <button id="increaseBid" type="button" aria-label="Subir monto" class="btn btn-icon btn-secondary">
-                    <i data-lucide="plus" class="size-4"></i>
-                  </button>
-                </div>
-              </h2>
-              <p class="mx-auto max-w-lg text-sm leading-5 text-neutral-500">
-                Tus pesos deciden el ranking. Ofertas enteras desde $1.000.
-              </p>
+              <div class="flex items-center gap-2">
+                <button id="decreaseBid" type="button" aria-label="Bajar monto" class="btn btn-icon btn-secondary">
+                  <i data-lucide="minus" class="size-4"></i>
+                </button>
+                <span id="bidAmount" class="text-white">$1.000</span>
+                <button id="increaseBid" type="button" aria-label="Subir monto" class="btn btn-icon btn-secondary">
+                  <i data-lucide="plus" class="size-4"></i>
+                </button>
+              </div>
+            </h2>
+            <p class="mx-auto max-w-lg text-sm leading-5 text-neutral-500">
+              Tus pesos deciden el ranking. Ofertas enteras desde $1.000.
+            </p>
+          </div>
+
+          <form id="quickBidForm" class="relative flex flex-col w-full max-w-md items-center gap-2">
+            <div
+              class="flex min-h-16 w-full flex-1 items-center rounded-2xl border border-neutral-900 bg-black px-3 transition focus-within:border-neutral-700"
+            >
+              <span
+                id="targetIcon"
+                aria-hidden="true"
+                class="mr-3 flex size-10 shrink-0 items-center justify-center rounded-lg bg-white/[0.06] text-white/45"
+                ><i data-lucide="globe-2" class="size-4"></i
+              ></span>
+              <input
+                id="inTarget"
+                type="text"
+                autocomplete="url"
+                placeholder="tu-web.com o @handle"
+                aria-label="tu-web.com o @handle"
+                class="min-w-0 h-full flex-1 bg-transparent pr-16 text-sm text-white outline-none placeholder:text-neutral-500"
+              />
             </div>
+            <div
+              class="md:absolute z-10 top-0 right-0 flex items-center justify-center w-full md:w-auto h-full md:px-2"
+            >
+              <button id="btnSubmit" type="submit" class="btn btn-md btn-primary w-full md:w-auto">Pujar</button>
+            </div>
+          </form>
+          <p id="formError" class="hidden w-full text-sm text-red-300"></p>
+          <!-- <p class="mt-4 max-w-xl text-xs text-white/35">
+            La foto, el nombre y la descripción se obtienen automáticamente del sitio o perfil de X.
+          </p> -->
+        </div>
+      </section>
 
-            <form id="quickBidForm" class="relative flex flex-col w-full max-w-md items-center gap-2">
-              <div
-                class="flex min-h-16 w-full flex-1 items-center rounded-2xl border border-neutral-900 bg-black px-3 transition focus-within:border-neutral-700"
-              >
-                <span
-                  id="targetIcon"
-                  aria-hidden="true"
-                  class="mr-3 flex size-10 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.06] text-white/45"
-                  ><i data-lucide="globe-2" class="size-4"></i
-                ></span>
-                <input
-                  id="inTarget"
-                  type="text"
-                  autocomplete="url"
-                  placeholder="Tu URL o @handle"
-                  aria-label="Tu URL o @handle"
-                  class="min-w-0 h-full flex-1 bg-transparent pr-16 text-sm text-white outline-none placeholder:text-neutral-500"
-                />
-              </div>
-              <div
-                class="md:absolute z-10 top-0 right-0 flex items-center justify-center w-full md:w-auto h-full md:px-2"
-              >
-                <button id="btnSubmit" type="submit" class="btn btn-md btn-primary w-full md:w-auto">Pujar</button>
-              </div>
-            </form>
-            <p id="formError" class="hidden w-full text-sm text-red-300"></p>
-            <!-- <p class="mt-4 max-w-xl text-xs text-white/35">
-              La foto, el nombre y la descripción se obtienen automáticamente del sitio o perfil de X.
-            </p> -->
-          </div>
-        </section>
-
-        <section id="ranking" class="hidden max-w-2xl mx-auto px-2">
-          <div
-            id="board"
-            class="overflow-hidden flex flex-col gap-px bg-white/10 rounded-2xl border border-white/10 bg-neutral-900"
-          ></div>
-          <div id="paginationFooter" class="mt-5 flex items-center justify-center gap-5 text-xs text-white/40">
-            <button id="previousPage" type="button" aria-label="Página anterior" class="btn btn-icon btn-secondary">
-              <i data-lucide="chevron-left" class="h-4 w-4"></i>
-            </button>
-            <span id="pageSummary">Mostrando 0-0 de 0</span>
-            <button id="nextPage" type="button" aria-label="Página siguiente" class="btn btn-icon btn-secondary">
-              <i data-lucide="chevron-right" class="h-4 w-4"></i>
-            </button>
-          </div>
-        </section>
-      </main>
-
-      <footer id="siteFooter" class="overflow-hidden relative flex min-h-[320px] mx-auto mt-10 pb-12">
+      <section id="ranking" class="hidden w-full max-w-2xl mx-auto px-2">
+        <div
+          id="board"
+          class="overflow-hidden flex flex-col gap-px bg-white/10 rounded-2xl border border-white/10 bg-neutral-900"
+        ></div>
+        <div id="paginationFooter" class="mt-5 flex items-center justify-center gap-5 text-xs text-white/40">
+          <button id="previousPage" type="button" aria-label="Página anterior" class="btn btn-icon btn-secondary">
+            <i data-lucide="chevron-left" class="h-4 w-4"></i>
+          </button>
+          <span id="pageSummary">Mostrando 0-0 de 0</span>
+          <button id="nextPage" type="button" aria-label="Página siguiente" class="btn btn-icon btn-secondary">
+            <i data-lucide="chevron-right" class="h-4 w-4"></i>
+          </button>
+        </div>
+      </section>
+    </div>
+    <footer id="siteFooter">
+      <div class="overflow-hidden relative flex min-h-[320px] mx-auto mt-10 pb-12">
         <img
           src="/assets/footer-mendoza-ascii.png"
           alt="Mendoza en arte ASCII"
-          class="absolute inset-0 h-full w-full object-cover object-top opacity-30 grayscale"
+          class="absolute inset-0 max-w-screen h-full w-full object-cover object-top opacity-30 grayscale"
         />
         <div class="absolute inset-0 bg-gradient-to-t from-[#000] via-[#000]/65 to-[#000]/20"></div>
-        <div class="relative flex flex-col justify-end w-full max-w-2xl mx-auto px-2">
+        <div class="relative flex flex-col justify-center w-full max-w-2xl mx-auto px-2">
           <div class="flex flex-col justify-between gap-8">
             <!-- <p class="max-w-md text-3xl font-semibold leading-none tracking-[-0.06em] text-white sm:text-5xl">
               Tu lugar en internet<br /><span class="text-white/35">se conquista.</span>
@@ -171,8 +170,8 @@
             </p>
           </div>
         </div>
-      </footer>
-    </div>
+      </div>
+    </footer>
 
     <!-- MODAL DE PAGO -->
     <div id="payModal" class="hidden fixed inset-0 z-50 items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
@@ -181,8 +180,8 @@
       >
         <div class="flex items-center justify-between">
           <h2 class="flex items-center gap-2 text-lg font-bold text-white">Transferí y listo</h2>
-          <button id="closePay" type="button" aria-label="Cerrar" class="text-white/40 transition hover:text-white">
-            <i data-lucide="x" class="h-5 w-5"></i>
+          <button id="closePay" type="button" aria-label="Cerrar" class="btn btn-icon btn-secondary">
+            <i data-lucide="x" class="size-4"></i>
           </button>
         </div>
 
@@ -225,8 +224,8 @@
             </div>
           </div>
           <div class="flex items-center justify-between py-2 px-4 text-left">
-            <p class="text-xs text-neutral-500">Vence en</p>
-            <p id="payTimer" class="font-mono font-bold text-white"></p>
+            <p class="text-xs uppercase tracking-wide text-neutral-500">Vence en</p>
+            <p id="payTimer" class="font-bold text-white"></p>
           </div>
         </div>
 
@@ -234,19 +233,19 @@
           <p class="flex items-center justify-center gap-2 text-sm text-white/50">Esperando monto exacto</p>
           <div class="flex items-end justify-center gap-1">
             <p id="payAmount" class="text-2xl font-bold text-white"></p>
-            <p class="text-xs text-white/40">ARS</p>
+            <p class="text-xs uppercase tracking-wide text-neutral-500">ARS</p>
           </div>
         </div>
 
         <div class="overflow-hidden flex flex-col gap-0 p-4 border border-neutral-900 bg-black rounded-2xl text-left">
           <div class="flex items-center justify-between w-full">
-            <p class="text-xs uppercase tracking-wide text-white/40">Alias</p>
+            <p class="text-xs uppercase tracking-wide text-neutral-500">Alias</p>
           </div>
           <div id="aliasPaymentContent" class="flex gap-2 transition-[filter] duration-300">
             <input
               id="aliasInput"
               readonly
-              class="min-w-0 flex-1 rounded-none border-none bg-transparent py-2 text-sm font-mono text-white outline-none"
+              class="min-w-0 flex-1 rounded-none border-none bg-transparent py-2 text-white font-semibold outline-none"
             />
             <button id="copyAliasBtn" type="button" aria-label="Copiar alias" class="btn btn-icon btn-secondary">
               <i data-lucide="copy" class="size-4"></i>
@@ -307,7 +306,7 @@
 
       const $ = (id) => document.getElementById(id);
       const fmtArs = (value) => '$' + Number(value).toLocaleString('es-AR', { maximumFractionDigits: 0 });
-      const track = (name, data) => window.trackUmamiEvent?.(name, data);
+      const track = (name, data) => window.trackAnalyticsEvent?.(name, data);
       function identityTypeForTarget(value) {
         const candidate = String(value || '').trim();
         if (candidate.startsWith('@')) return 'x';
@@ -525,7 +524,7 @@
                 // value: 'text-white/65',
               },
             }[entry.position];
-            card.className = `flex items-center gap-4 p-4 bg-black transition ${podiumStyles?.row || 'hover:bg-white/[0.04]'}`;
+            card.className = `flex items-center gap-4 p-6 bg-black transition ${podiumStyles?.row || 'hover:bg-white/[0.04]'}`;
 
             const position = document.createElement('span');
             position.className = 'w-8 shrink-0 text-center text-xl font-bold text-white/25';
@@ -547,7 +546,7 @@
               avatar.src = 'https://api.dicebear.com/9.x/shapes/png?seed=primerea';
             };
             avatar.alt = '';
-            avatar.className = `h-10 w-10 rounded-full bg-white/10 object-cover ${podiumStyles ? 'ring-2 ring-offset-2 ring-offset-[#000] ' + (entry.position === 1 ? 'ring-white' : entry.position === 2 ? 'ring-white/60' : 'ring-white/35') : ''}`;
+            avatar.className = `h-10 w-10 rounded-xl bg-white/10 object-cover ${podiumStyles ? 'ring-2 ring-offset-2 ring-offset-[#000] ' + (entry.position === 1 ? 'ring-white' : entry.position === 2 ? 'ring-transparent' : 'ring-transparent') : ''}`;
 
             const details = document.createElement('span');
             details.className = 'min-w-0 flex-1';
@@ -562,10 +561,10 @@
             const amount = document.createElement('span');
             amount.className = 'text-right';
             const value = document.createElement('span');
-            value.className = `block font-bold ${podiumStyles?.value || 'text-white/60'}`;
+            value.className = `block font-bold ${podiumStyles?.value || 'text-white'}`;
             value.textContent = fmtArs(entry.amountArs);
             const entered = document.createElement('span');
-            entered.className = 'block text-xs text-white/30';
+            entered.className = 'block text-xs text-neutral-500';
             entered.textContent = timeAgo(entry.confirmedAt);
             amount.append(value, entered);
 
