@@ -54,10 +54,15 @@
         <div class="absolute inset-0 -z-10 bg-[radial-gradient(circle_at_center,transparent_0%,#000_64%)]"></div>
 
         <div class="relative z-10 flex flex-col items-center gap-8 w-full max-w-2xl mx-auto px-2 text-center">
-          <!-- <div class="flex items-center gap-2 text-xs font-medium uppercase tracking-[0.24em] text-white">
+          <div
+            id="publicAnalyticsStats"
+            class="hidden flex items-center gap-2 p-2 px-4 bg-blue-900/40 rounded-full backdrop-blur-sm text-xs font-medium uppercase tracking-[0.24em] text-white"
+          >
             <span class="size-2 rounded-full bg-[#003de6] shadow-[0_0_12px_#003de6]"></span>
-            Ranking público · Argentina
-          </div> -->
+            <strong id="analyticsUsers24h" class="block font-semibold text-white">—</strong>
+            visitas en 24hs
+          </div>
+
           <h1 class="text-5xl md:text-7xl font-semibold leading-[0.94] tracking-[-0.065em] text-white">
             <span class="text-blue-400"> Las pujas más rápidas</span> de Argentinas.
           </h1>
@@ -123,23 +128,6 @@
           <!-- <p class="mt-4 max-w-xl text-xs text-white/35">
             La foto, el nombre y la descripción se obtienen automáticamente del sitio o perfil de X.
           </p> -->
-        </div>
-      </section>
-
-      <section id="publicAnalyticsStats" class="hidden w-full max-w-2xl mx-auto px-2">
-        <div class="grid grid-cols-3 overflow-hidden rounded-2xl border border-white/10 bg-black/70">
-          <div class="border-r border-white/10 px-3 py-4 text-center">
-            <strong id="analyticsUsers24h" class="block text-lg font-semibold text-white">—</strong>
-            <span class="text-[10px] uppercase tracking-[0.14em] text-white/40">visitantes 24h</span>
-          </div>
-          <div class="border-r border-white/10 px-3 py-4 text-center">
-            <strong id="analyticsPageviews24h" class="block text-lg font-semibold text-white">—</strong>
-            <span class="text-[10px] uppercase tracking-[0.14em] text-white/40">visitas 24h</span>
-          </div>
-          <div class="px-3 py-4 text-center">
-            <strong id="analyticsEvents24h" class="block text-lg font-semibold text-white">—</strong>
-            <span class="text-[10px] uppercase tracking-[0.14em] text-white/40">eventos 24h</span>
-          </div>
         </div>
       </section>
 
@@ -916,9 +904,9 @@
           const data = await response.json();
           if (!data.enabled) return hide('publicAnalyticsStats');
           const formatCount = (value) => Number(value || 0).toLocaleString('es-AR');
-          $('analyticsUsers24h').textContent = formatCount(data.last24h?.users);
+          // $('analyticsUsers24h').textContent = formatCount(data.last24h?.users);
           $('analyticsPageviews24h').textContent = formatCount(data.last24h?.pageviews);
-          $('analyticsEvents24h').textContent = formatCount(data.last24h?.events);
+          // $('analyticsEvents24h').textContent = formatCount(data.last24h?.events);
           show('publicAnalyticsStats');
         } catch {
           hide('publicAnalyticsStats');
