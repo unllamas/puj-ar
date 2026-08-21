@@ -251,9 +251,6 @@
           <span>Te primerearon mientras esperabas. Podés seguir con este pago o cerrar y ofertar más alto.</span>
         </div>
 
-        <button id="mockPayBtn" type="button" class="hidden btn btn-md btn-secondary w-full">
-          Simular pago Sandbox
-        </button>
       </div>
     </div>
 
@@ -311,7 +308,6 @@
       let statusRequestInFlight = false;
       let submitting = false;
       let pendingCancellation = null;
-      let mockPaymentEnabled = false;
       let bidAmountTouched = false;
       let faviconTimer = null;
       let faviconRequestId = 0;
@@ -649,7 +645,6 @@
         $('qrBox').classList.toggle('blur-sm', isVisible);
         $('aliasPaymentContent').classList.toggle('blur-sm', isVisible);
         $('copyAliasBtn').disabled = isVisible;
-        $('mockPayBtn').disabled = isVisible;
         $('payModal').setAttribute('aria-busy', String(mode === 'verifying'));
         if (isVisible) lucide.createIcons();
       }
@@ -906,37 +901,6 @@
         }
       }
 
-      async function simulateMockPayment() {
-        if (!currentBidId || !mockPaymentEnabled) return;
-        const button = $('mockPayBtn');
-        button.disabled = true;
-        button.textContent = 'Simulando transferencia…';
-        setPaymentVerifying(true);
-        track('mock_payment_started', { amount_ars: bidAmount });
-        try {
-          const response = await fetch(`/api/bids/${currentBidId}/mock-payment`, { method: 'POST' });
-          const data = await response.json();
-          if (!response.ok) throw new Error(data.error || 'No se pudo simular el pago.');
-          track('mock_payment_submitted', { amount_ars: data.amountArs });
-        } catch {
-          button.disabled = false;
-          button.textContent = 'Simular pago Sandbox';
-          setPaymentError('No pudimos iniciar la transferencia de prueba. Cerrá el modal e intentá de nuevo.');
-          track('mock_payment_failed', { amount_ars: bidAmount });
-        }
-      }
-
-      async function loadRuntimeConfig() {
-        try {
-          const response = await fetch('/api/config', { cache: 'no-store' });
-          const config = await response.json();
-          mockPaymentEnabled = Boolean(config.mockPaymentEnabled);
-          if (mockPaymentEnabled) show('mockPayBtn');
-        } catch (error) {
-          console.warn('No se pudo cargar la configuración del frontend:', error);
-        }
-      }
-
       async function loadPublicAnalyticsStats() {
         try {
           const response = await fetch('/api/analytics/summary', { cache: 'no-store' });
@@ -976,8 +940,6 @@
         $('outbidAlert').dataset.tracked = '';
         hide('outbidAlert');
         setPaymentVerifying(false);
-        $('mockPayBtn').disabled = false;
-        $('mockPayBtn').textContent = 'Simular pago Sandbox';
         openFlex('payModal');
 
         const updateCountdown = () => {
@@ -1127,7 +1089,6 @@
       $('inTarget').addEventListener('input', updateTargetIcon);
       $('closePay').addEventListener('click', cancelPayment);
       $('paymentVerificationClose').addEventListener('click', cancelPayment);
-      $('mockPayBtn').addEventListener('click', simulateMockPayment);
       $('copyAliasBtn').addEventListener('click', copyAlias);
       $('closeSuccess').addEventListener('click', () => {
         hide('successModal');
@@ -1137,7 +1098,6 @@
       window.addEventListener('popstate', () => loadBoard(pageFromUrl()));
 
       loadBoard(currentPage);
-      loadRuntimeConfig();
       loadPublicAnalyticsStats();
       setInterval(loadBoard, 15000);
       setInterval(loadPublicAnalyticsStats, 60000);

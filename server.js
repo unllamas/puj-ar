@@ -745,7 +745,6 @@ app.use(express.static(path.join(__dirname, 'public')));
 app.get('/api/config', (req, res) => {
   res.json({
     instantAppId: INSTANT_APP_ID || null,
-    mockPaymentEnabled: TALO_ENVIRONMENT === 'sandbox',
     vemetricProjectToken: VEMETRIC_PROJECT_TOKEN || null,
   });
 });
@@ -1003,23 +1002,6 @@ app.post('/api/bids/:id/cancel', rateLimit(30, 60_000), (req, res) => {
   activeTargetKeys.delete(bid.targetKey);
   cancelledBids.set(bid.id, Date.now() + TTL_MS);
   return res.status(204).end();
-});
-
-// Sólo disponible en Sandbox. Usa el faucet oficial de Talo para simular una
-// transferencia entrante por el monto exacto de la orden.
-app.post('/api/bids/:id/mock-payment', rateLimit(10, 60_000), async (req, res) => {
-  try {
-    if (TALO_ENVIRONMENT !== 'sandbox') return res.status(404).json({ error: 'Ruta no disponible fuera de Sandbox.' });
-    const bid = pendingBids.get(req.params.id);
-    if (!bid) return res.status(404).json({ error: 'No existe una puja pendiente.' });
-    if (!bid.paymentCvu) return res.status(409).json({ error: 'La orden todavía no tiene CVU disponible.' });
-
-    await getTalo().sandbox.simulateCvuTransfer(bid.paymentCvu, { amount: bid.paymentAmountArs });
-    return res.json({ ok: true, amountArs: bid.paymentAmountArs, paymentStatus: 'PENDING' });
-  } catch (error) {
-    console.error('Error simulando pago Sandbox:', error.message);
-    return res.status(502).json({ error: 'No pudimos simular la transferencia en Sandbox.' });
-  }
 });
 
 app.get('/api/bids/:id/status', rateLimit(60, 60_000), async (req, res) => {

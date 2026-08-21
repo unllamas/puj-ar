@@ -444,8 +444,6 @@ curl -X POST http://localhost:3000/api/bids \
 
 La respuesta debe ser `201 Created` y contener `bidId`, `cvu`, `alias`, `paymentUrl`, `amountArs` y `expiresAt`. Guardar el `bidId`, el `cvu` y el `amountArs` de esa respuesta.
 
-En Sandbox también aparece temporalmente el botón `Simular pago Sandbox` debajo del monto del modal. Ese botón llama a `POST /api/bids/:id/mock-payment`, que usa `talo.sandbox.simulateCvuTransfer` con el CVU y el monto exacto. No está disponible cuando `TALO_ENVIRONMENT=production`.
-
 Consultar el estado inicial:
 
 ```bash
@@ -454,13 +452,13 @@ curl http://localhost:3000/api/bids/<bidId>/status
 
 El resultado esperado antes de transferir es `paymentStatus: "PENDING"`.
 
-### Simular la transferencia
+### Realizar la transferencia de prueba
 
-Para validar el modal con una transferencia aceptada, el monto enviado debe ser exactamente el `amountArs` de la orden. En Sandbox no se usa dinero real: el SDK simula una transferencia entrante al CVU de la orden.
+Para validar el modal con una transferencia aceptada, el monto enviado debe ser exactamente el `amountArs` de la orden. En Sandbox no se usa dinero real: el SDK genera una transferencia entrante de prueba al CVU de la orden.
 
-Si iniciás la orden desde la UI, podés obtener `bidId`, `cvu` y `amountArs` desde la respuesta `POST /api/bids` en DevTools → Network. No alcanza con abrir el modal o copiar el alias: también hay que simular la transferencia.
+Si iniciás la orden desde la UI, podés obtener `bidId`, `cvu` y `amountArs` desde la respuesta `POST /api/bids` en DevTools → Network. No alcanza con abrir el modal o copiar el alias: también hay que completar la transferencia de prueba.
 
-Talo expone en Sandbox un faucet que simula una transferencia entrante al CVU del pago. La forma recomendada en este proyecto es usar el SDK, que obtiene el token automáticamente:
+Talo expone en Sandbox un faucet para generar una transferencia entrante al CVU del pago. La forma recomendada en este proyecto es usar el SDK, que obtiene el token automáticamente:
 
 ```bash
 TEST_CVU='<cvu_de_la_respuesta>' TEST_AMOUNT_ARS='<amountArs_de_la_respuesta>' node <<'NODE'
@@ -490,7 +488,7 @@ const { TaloClient } = require('talo-pay');
 NODE
 ```
 
-El monto simulado debe ser exactamente igual a `amountArs`. Si se envía menos o más, Talo puede dejar el pago en `UNDERPAID` u `OVERPAID` y la puja no se confirma automáticamente.
+El monto enviado debe ser exactamente igual a `amountArs`. Si se envía menos o más, Talo puede dejar el pago en `UNDERPAID` u `OVERPAID` y la puja no se confirma automáticamente.
 
 ### Verificar la confirmación
 
