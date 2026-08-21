@@ -260,20 +260,32 @@
     <!-- MODAL DE ÉXITO -->
     <div
       id="successModal"
-      class="hidden fixed inset-0 z-50 items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
+      class="hidden fixed inset-0 z-50 items-center justify-center overflow-hidden bg-black/65 p-4 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="successTitle"
     >
+      <div id="successConfetti" class="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden="true"></div>
       <div
-        class="flex flex-col gap-4 w-full max-w-md rounded-2xl bg-black p-6 text-center text-white shadow-2xl shadow-black"
+        class="success-card relative z-10 flex w-full max-w-md flex-col items-center gap-5 rounded-3xl border border-blue-400/25 bg-neutral-950/95 p-8 text-center text-white shadow-[0_0_80px_rgba(37,99,235,0.22)]"
       >
-        <i data-lucide="party-popper" class="mx-auto h-12 w-12 text-white"></i>
-        <h2 class="text-xl font-bold text-white">¡Pago confirmado!</h2>
-        <p class="text-sm text-white/50">
-          Entraste en el puesto <span id="finalPos" class="font-bold text-white"></span>.
+        <div
+          class="relative flex size-20 items-center justify-center rounded-full bg-blue-500/15 text-blue-200 shadow-[0_0_36px_rgba(59,130,246,0.35)]"
+        >
+          <i data-lucide="party-popper" class="relative z-10 size-10"></i>
+        </div>
+        <div class="flex flex-col gap-2">
+          <p class="text-xs font-bold uppercase tracking-[0.28em] text-blue-300">¡Bien hecho!</p>
+          <h2 id="successTitle" class="text-3xl font-bold tracking-tight text-white">¡Pago confirmado!</h2>
+        </div>
+        <p class="max-w-xs text-sm leading-6 text-white/60">
+          Tu puja ya está en el ranking. Entraste en el puesto
+          <span id="finalPos" class="font-bold text-white"></span>.
         </p>
         <button
           id="closeSuccess"
           type="button"
-          class="rounded-lg bg-white px-6 py-2 font-bold text-black transition hover:bg-white/85"
+          class="w-full rounded-xl bg-white px-6 py-3 font-bold text-black transition hover:bg-blue-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-300"
         >
           Ver el ranking
         </button>
@@ -312,6 +324,7 @@
       let targetExistingAmountArs = null;
       let targetInputRevision = 0;
       let boardRequestController = null;
+      let confettiCleanupTimer = null;
 
       const $ = (id) => document.getElementById(id);
       const fmtArs = (value) => '$' + Number(value).toLocaleString('es-AR', { maximumFractionDigits: 0 });
@@ -364,6 +377,33 @@
       const show = (id) => $(id).classList.remove('hidden');
       const hide = (id) => $(id).classList.add('hidden');
       const openFlex = (id) => $(id).classList.replace('hidden', 'flex');
+
+      function clearSuccessConfetti() {
+        clearTimeout(confettiCleanupTimer);
+        confettiCleanupTimer = null;
+        $('successConfetti')?.replaceChildren();
+      }
+
+      function launchSuccessConfetti() {
+        const container = $('successConfetti');
+        if (!container || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+        clearSuccessConfetti();
+        const colors = ['#ffffff', '#bfdbfe', '#60a5fa', '#2563eb', '#fbbf24'];
+        const pieces = Array.from({ length: 72 }, (_, index) => {
+          const piece = document.createElement('span');
+          piece.className = 'success-confetti-piece';
+          piece.style.left = `${Math.random() * 100}%`;
+          piece.style.setProperty('--confetti-color', colors[index % colors.length]);
+          piece.style.setProperty('--confetti-x', `${Math.round(Math.random() * 260 - 130)}px`);
+          piece.style.setProperty('--confetti-rotate', `${Math.round(Math.random() * 900 - 450)}deg`);
+          piece.style.animationDelay = `${Math.round(Math.random() * 180)}ms`;
+          piece.style.animationDuration = `${(2.8 + Math.random() * 1.8).toFixed(2)}s`;
+          return piece;
+        });
+        container.replaceChildren(...pieces);
+        confettiCleanupTimer = setTimeout(clearSuccessConfetti, 5200);
+      }
 
       function renderGlobeIcon() {
         const icon = document.createElement('i');
@@ -1013,6 +1053,7 @@
               $('finalPos').textContent = '#' + status.projectedPosition;
               bidAmountTouched = false;
               openFlex('successModal');
+              launchSuccessConfetti();
               lucide.createIcons();
               loadBoard();
             }
@@ -1090,6 +1131,7 @@
       $('copyAliasBtn').addEventListener('click', copyAlias);
       $('closeSuccess').addEventListener('click', () => {
         hide('successModal');
+        clearSuccessConfetti();
         loadBoard();
       });
       window.addEventListener('popstate', () => loadBoard(pageFromUrl()));
