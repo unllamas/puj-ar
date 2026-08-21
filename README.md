@@ -60,11 +60,21 @@ Ranking argentino de sitios y perfiles de X/Twitter. Una persona ingresa una URL
 2. La persona puede ofertar exactamente `$5.000` o más.
 3. Una oferta menor a `$5.000` no queda primera, pero sí puede entrar en la posición que corresponda a su monto.
 
+### 6. Handle o website ya existente
+
+1. Mientras escribe, el frontend consulta si el destino ya forma parte del ranking.
+2. Si existe, muestra una ayuda como `Paga únicamente la diferencia $X para estar #1`.
+3. El monto elegido sigue representando el valor final que tendrá ese destino.
+4. Al pujar, el backend vuelve a validar el monto actual antes de crear el pago.
+5. Si el destino vale `$4.000` y el nuevo valor final es `$7.000`, Talo recibe una orden por `$3.000`.
+6. Cuando el pago se confirma, se actualiza la entrada existente y no se crea un duplicado.
+
 ### Regla de ranking
 
 - Entrar al board cuesta como mínimo `$1.000`.
 - Para ser #1 se necesita superar el último monto confirmado del #1 por `$1.000`.
 - Una persona puede pagar más de ese mínimo y establecer un nuevo mínimo a partir de su monto real.
+- Un mismo handle o website sólo puede tener una entrada confirmada. Para cambiarlo, se paga la diferencia entre el nuevo valor final y su monto actual.
 - El ranking se ordena por `amount` descendente y, en empate, gana el `createAt` más antiguo.
 - Los pagos pendientes no reservan una posición hasta confirmarse.
 - Cada `+` suma `$1.000` y cada `−` resta `$1.000`, respetando el mínimo vigente.
@@ -259,7 +269,7 @@ El backend usa [`talo-pay`](https://www.npmjs.com/package/talo-pay) para:
 - Crear pagos de transferencia en ARS.
 - Entregar alias, CVU, QR/payment URL y vencimiento.
 - Validar pagos desde el webhook y desde una consulta autenticada a Talo.
-- Confirmar sólo pagos `SUCCESS` cuyo monto coincida exactamente con `amountArs`.
+- Confirmar sólo pagos `SUCCESS` cuyo monto coincida exactamente con `paymentAmountArs`.
 - Consultar el estado autenticado mientras el modal está abierto, además de procesar el webhook.
 
 El SDK selecciona el endpoint según `TALO_ENVIRONMENT`:
@@ -321,6 +331,10 @@ Devuelve `pageSize: 25`, total, páginas, mínimo general, mínimo para #1 y las
 
 No existe un endpoint local de estadísticas: el plan gratuito de Umami Cloud no permite consultar sus métricas mediante API. Para compartirlas públicamente se puede crear un Share URL desde Umami, sin persistir datos en InstantDB.
 
+### `GET /api/bids/lookup`
+
+Consulta si una URL o handle ya está en el ranking sin resolver metadata ni crear un pago. Recibe `target` y `amountArs` y devuelve el monto actual, la diferencia estimada, el mínimo para actualizarlo y si la oferta puede quedar #1. El frontend lo consulta con debounce mientras la persona escribe. Si el destino ya existe, la UI muestra esa diferencia directamente en el selector; antes de crear la orden convierte internamente la diferencia al valor final del ranking.
+
 ### `POST /api/bids`
 
 Body mínimo:
@@ -332,7 +346,9 @@ Body mínimo:
 }
 ```
 
-El servidor normaliza el target, resuelve metadata, crea el pago Talo por el monto ARS exacto y devuelve los datos necesarios para el modal.
+El servidor normaliza el target, comprueba si ya existe, calcula la diferencia y crea el pago Talo por el importe exacto a transferir. `amountArs` en la respuesta es el importe del pago; `finalAmountArs` es el valor final del ranking y `previousAmountArs` es el monto que ya tenía el destino.
+
+Si ya existe una orden pendiente para el mismo handle o website y Talo ya devolvió sus datos, el endpoint reutiliza esa orden y responde con `reused: true` en lugar de crear otro pago.
 
 ### `GET /api/bids/:id/status`
 
@@ -341,6 +357,10 @@ Consulta estado de pago, tiempo restante, posición proyectada, si la puja fue s
 ### `POST /api/bids/:id/click`
 
 Incrementa en uno el contador público de clicks de una puja confirmada. El navegador lo envía con `sendBeacon` cuando una persona abre el sitio o perfil desde el ranking.
+
+### `POST /api/bids/:id/cancel`
+
+Cancela una puja pendiente cuando la persona cierra el modal. El pago no se confirma si Talo envía posteriormente un webhook para esa orden. Si la cancelación no llega al backend, un nuevo intento reutiliza la orden pendiente existente para evitar duplicar pagos.
 
 ### `POST /api/webhooks/talo`
 

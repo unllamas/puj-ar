@@ -39,7 +39,7 @@
       <header class="absolute inset-x-0 top-0 z-20 max-w-2xl mx-auto px-2">
         <nav class="flex items-center justify-center h-20">
           <a href="/" class="flex items-center gap-2 text-2xl font-bold text-white">
-            <span>puj<span class="text-[#5b8cff]">.ar</span></span>
+            <span>puj<span class="text-blue-600">.ar</span></span>
           </a>
         </nav>
       </header>
@@ -60,7 +60,7 @@
           </div> -->
           <h1 class="text-5xl md:text-7xl font-semibold leading-[0.94] tracking-[-0.065em] text-white">
             El que puja y empuja
-            <span class="text-[#5b8cff]"> está primero, corta.</span>
+            <span class="text-blue-600"> está primero, corta.</span>
           </h1>
 
           <!-- <p id="como-funciona" class="max-w-md text-[15px] leading-7 text-white/60 sm:text-[16px]">
@@ -73,7 +73,7 @@
               class="flex flex-wrap items-center justify-center gap-2 text-3xl sm:text-4xl font-semibold tracking-[-0.05em] text-white"
             >
               <span
-                >Reclamá el <span class="text-[#5b8cff]">#<span id="claimPosition">1</span></span> por</span
+                >Reclamá el <span class="text-yellow-600">#<span id="claimPosition">1</span></span> por</span
               >
               <div class="flex items-center gap-2">
                 <button id="decreaseBid" type="button" aria-label="Bajar monto" class="btn btn-icon btn-secondary">
@@ -115,6 +115,11 @@
               <button id="btnSubmit" type="submit" class="btn btn-md btn-primary w-full md:w-auto">Pujar</button>
             </div>
           </form>
+          <p
+            id="targetBidHint"
+            class="hidden w-full max-w-md px-1 text-left text-xs text-[#8fb0ff]"
+            aria-live="polite"
+          ></p>
           <p id="formError" class="hidden w-full text-sm text-red-300"></p>
           <!-- <p class="mt-4 max-w-xl text-xs text-white/35">
             La foto, el nombre y la descripción se obtienen automáticamente del sitio o perfil de X.
@@ -218,6 +223,7 @@
             <p id="payAmount" class="text-2xl font-bold text-white"></p>
             <p class="text-xs uppercase tracking-wide text-neutral-500">ARS</p>
           </div>
+          <!-- <p id="payFinalAmount" class="hidden text-xs text-neutral-500"></p> -->
         </div>
 
         <div class="overflow-hidden flex flex-col gap-0 p-4 border border-neutral-900 bg-black rounded-2xl text-left">
@@ -289,10 +295,18 @@
       let countdownTimer = null;
       let statusRequestInFlight = false;
       let submitting = false;
+      let pendingCancellation = null;
       let mockPaymentEnabled = false;
       let bidAmountTouched = false;
       let faviconTimer = null;
       let faviconRequestId = 0;
+      let targetLookupTimer = null;
+      let targetLookupRequestId = 0;
+      let targetLookupController = null;
+      let targetLookupKey = '';
+      let targetLookupData = null;
+      let targetLookupFetchedAt = 0;
+      let targetExistingAmountArs = null;
       let boardRequestController = null;
 
       const $ = (id) => document.getElementById(id);
@@ -378,18 +392,123 @@
         $('targetIcon').replaceChildren(image);
       }
 
+      function clearTargetBidHint() {
+        clearTimeout(targetLookupTimer);
+        targetLookupController?.abort();
+        targetLookupController = null;
+        targetLookupRequestId += 1;
+        targetLookupKey = '';
+        targetLookupData = null;
+        targetLookupFetchedAt = 0;
+        hide('targetBidHint');
+        $('targetBidHint').textContent = '';
+      }
+
+      function renderTargetBidHint(data) {
+        hide('targetBidHint');
+      }
+
+      function syncBidAmountWithExistingTarget(data) {
+        if (!data?.exists) {
+          targetExistingAmountArs = null;
+          return false;
+        }
+
+        const wasExistingTargetKnown = targetExistingAmountArs !== null;
+        targetExistingAmountArs = Number(data.currentAmountArs) || 0;
+        const paymentToFirstArs = Number(data.paymentToFirstArs);
+        if (!Number.isSafeInteger(paymentToFirstArs)) return false;
+
+        // Para un destino existente, bidAmount pasa a representar la
+        // diferencia que se debe transferir para quedar #1. El monto final se
+        // calcula al enviar como monto actual + esta diferencia.
+        const minimumPaymentArs = Math.max(minBid, paymentToFirstArs);
+        const selectedFinalAmountArsFromLookup = Number(data.selectedAmountArs);
+        const selectedPaymentAmountArs = selectedFinalAmountArsFromLookup - targetExistingAmountArs;
+        const suggestedPaymentArs =
+          !wasExistingTargetKnown && Number.isSafeInteger(selectedPaymentAmountArs)
+            ? Math.max(minimumPaymentArs, selectedPaymentAmountArs)
+            : minimumPaymentArs;
+        // La primera detección convierte el valor final inicial a diferencia.
+        // Después, los botones +/− quedan bajo control de la persona y una
+        // nueva consulta no pisa ese ajuste.
+        const amountWasAdjusted = !wasExistingTargetKnown;
+        if (amountWasAdjusted) {
+          bidAmount = suggestedPaymentArs;
+          bidAmountTouched = true;
+        }
+        return amountWasAdjusted;
+      }
+
+      function selectedFinalAmountArs() {
+        return targetExistingAmountArs === null ? bidAmount : targetExistingAmountArs + bidAmount;
+      }
+
+      function updateTargetBidHint() {
+        const value = $('inTarget').value.trim();
+        if (!value) {
+          clearTargetBidHint();
+          return;
+        }
+        if (value.startsWith('@') && !/^@[A-Za-z0-9_]{1,15}$/.test(value)) {
+          clearTargetBidHint();
+          return;
+        }
+        if (!value.startsWith('@') && !websiteDomain(value)) {
+          clearTargetBidHint();
+          return;
+        }
+
+        const lookupAmountArs = selectedFinalAmountArs();
+        const lookupKey = `${value.toLowerCase()}::${lookupAmountArs}`;
+        if (lookupKey === targetLookupKey) {
+          const hasFreshData = targetLookupData && Date.now() - targetLookupFetchedAt < 60_000;
+          if (targetLookupTimer || targetLookupController || hasFreshData) {
+            if (targetLookupData) renderTargetBidHint(targetLookupData);
+            return;
+          }
+        }
+
+        clearTargetBidHint();
+        targetLookupKey = lookupKey;
+
+        const requestId = targetLookupRequestId;
+        targetLookupTimer = setTimeout(async () => {
+          targetLookupTimer = null;
+          const controller = new AbortController();
+          targetLookupController = controller;
+          try {
+            const query = new URLSearchParams({ target: value, amountArs: String(lookupAmountArs) });
+            const response = await fetch(`/api/bids/lookup?${query}`, { signal: controller.signal });
+            if (!response.ok || requestId !== targetLookupRequestId) return;
+            targetLookupData = await response.json();
+            targetLookupFetchedAt = Date.now();
+            const amountWasAdjusted = syncBidAmountWithExistingTarget(targetLookupData);
+            renderBidChoice();
+            if (amountWasAdjusted) loadBoard(currentPage);
+          } catch (error) {
+            if (error.name !== 'AbortError') hide('targetBidHint');
+          } finally {
+            if (targetLookupController === controller) targetLookupController = null;
+          }
+        }, 300);
+      }
+
       function updateTargetIcon() {
         const value = $('inTarget').value.trim();
+        targetExistingAmountArs = null;
         faviconRequestId += 1;
         const requestId = faviconRequestId;
         clearTimeout(faviconTimer);
 
         if (!value) {
           renderGlobeIcon();
+          clearTargetBidHint();
           return;
         }
         if (value.startsWith('@')) {
           renderXIcon();
+          updateTargetBidHint();
           return;
         }
 
@@ -398,6 +517,7 @@
           const domain = websiteDomain(value);
           if (domain) renderFavicon(domain, requestId);
         }, 300);
+        updateTargetBidHint();
       }
 
       function renderBidChoice() {
@@ -405,6 +525,7 @@
         $('bidAmount').textContent = fmtArs(bidAmount);
         $('claimPosition').textContent = projectedRank;
         $('decreaseBid').disabled = bidAmount <= minBid;
+        if ($('inTarget').value.trim()) updateTargetBidHint();
       }
 
       function setBidAmount(delta) {
@@ -460,7 +581,7 @@
         try {
           currentPage = Math.max(1, page);
           const response = await fetch(
-            `/api/leaderboard?page=${currentPage}&amountArs=${encodeURIComponent(bidAmount)}`,
+            `/api/leaderboard?page=${currentPage}&amountArs=${encodeURIComponent(selectedFinalAmountArs())}`,
             { signal: requestController.signal },
           );
           if (!response.ok) throw new Error('No se pudo cargar el ranking.');
@@ -589,6 +710,7 @@
 
       async function submitBid() {
         if (submitting) return;
+        if (pendingCancellation) await pendingCancellation;
         hide('formError');
         const target = $('inTarget').value.trim();
         if (!target) {
@@ -597,9 +719,11 @@
           return;
         }
 
+        const finalAmountArs = selectedFinalAmountArs();
         track('bid_started', {
           identity_type: identityTypeForTarget(target),
           amount_ars: bidAmount,
+          final_amount_ars: finalAmountArs,
         });
         submitting = true;
         $('btnSubmit').disabled = true;
@@ -610,7 +734,7 @@
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               target,
-              amountArs: bidAmount,
+              amountArs: finalAmountArs,
             }),
           });
           const data = await response.json();
@@ -624,6 +748,7 @@
           updateTargetIcon();
           track('payment_modal_opened', {
             amount_ars: data.amountArs,
+            final_amount_ars: data.finalAmountArs || data.amountArs,
             projected_position: data.projectedPosition,
           });
           openPayModal(data);
@@ -673,6 +798,12 @@
         currentBidId = data.bidId;
         $('aliasInput').value = data.alias || 'No disponible';
         $('payAmount').textContent = fmtArs(data.amountArs);
+        // if (Number(data.previousAmountArs) > 0) {
+        //   $('payFinalAmount').textContent = `Valor final en el ranking: ${fmtArs(data.finalAmountArs)}. Ya tenías ${fmtArs(data.previousAmountArs)}.`;
+        //   show('payFinalAmount');
+        // } else {
+        //   hide('payFinalAmount');
+        // }
         $('qrBox').className =
           'flex items-center justify-center min-h-[240px] w-fit mx-auto bg-white transition-[filter] duration-300';
         $('qrBox').replaceChildren();
@@ -770,10 +901,21 @@
       }
 
       function cancelPayment() {
+        const bidId = currentBidId;
         stopTimers();
         currentBidId = null;
         setPaymentVerifying(false);
         hide('payModal');
+        if (bidId) {
+          const request = fetch(`/api/bids/${encodeURIComponent(bidId)}/cancel`, {
+            method: 'POST',
+            keepalive: true,
+          }).catch(() => {});
+          pendingCancellation = request;
+          request.finally(() => {
+            if (pendingCancellation === request) pendingCancellation = null;
+          });
+        }
         loadBoard();
       }
 

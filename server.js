@@ -36,6 +36,9 @@ const formatArs = (value) => `$${Number(value).toLocaleString('es-AR', { maximum
 
 const store = bidsStore;
 const pendingBids = new Map();
+const completedBids = new Map();
+const cancelledBids = new Map();
+const activeTargetKeys = new Set();
 const metadataCache = new Map();
 const metadataInFlight = new Map();
 
@@ -438,7 +441,34 @@ function normalizeTarget(rawTarget) {
 }
 
 async function getConfirmedBids() {
-  return (await store.list()).sort((a, b) => b.amount - a.amount || a.createAt - b.createAt);
+  const sorted = (await store.list()).sort((a, b) => b.amount - a.amount || a.createAt - b.createAt);
+  const seenTargets = new Set();
+  return sorted.filter((bid) => {
+    const key = bidIdentityKey(bid);
+    if (!key) return true;
+    if (seenTargets.has(key)) return false;
+    seenTargets.add(key);
+    return true;
+  });
+}
+
+function targetIdentityKey(target) {
+  if (target.type === 'x') return `x:${String(target.handle).toLowerCase()}`;
+  const hostname = new URL(target.url).hostname.toLowerCase().replace(/^www\./, '');
+  return `website:${hostname}`;
+}
+
+function bidIdentityKey(bid) {
+  if (bid.type === 'x') {
+    const handle = handleFromXUrl(bid.sourceUrl) || String(bid.name || '').replace(/^@/, '');
+    return `x:${handle.toLowerCase()}`;
+  }
+  try {
+    const hostname = new URL(bid.sourceUrl).hostname.toLowerCase().replace(/^www\./, '');
+    return `website:${hostname}`;
+  } catch {
+    return null;
+  }
 }
 
 function projectedPositionFromBids(amountArs, bids) {
@@ -450,12 +480,32 @@ function minimumTopBidArsFromBids(bids) {
   return Math.max(MIN_BID_ARS, topAmountArs + BID_INCREMENT_ARS);
 }
 
+function pendingPaymentResponse(bid, reused = false) {
+  return {
+    bidId: bid.id,
+    alias: bid.paymentAlias,
+    cvu: bid.paymentCvu,
+    qrData: bid.qrData,
+    paymentUrl: bid.paymentUrl,
+    amountArs: bid.paymentAmountArs,
+    finalAmountArs: bid.amountArs,
+    previousAmountArs: bid.previousAmountArs,
+    expiresAt: bid.expiresAt,
+    projectedPosition: null,
+    reused,
+  };
+}
+
 async function confirmBid(bid) {
-  if (!pendingBids.has(bid.id)) return store.get(bid.id);
+  if (cancelledBids.has(bid.id)) return null;
+  if (!pendingBids.has(bid.id)) return completedBids.get(bid.id) || store.get(bid.id);
   const normalizedTarget = bid.normalizedTarget || normalizeTarget(bid.sourceUrl);
   const metadata = await resolveTargetMetadata(normalizedTarget);
+  if (cancelledBids.has(bid.id) || !pendingBids.has(bid.id)) return null;
+  const confirmedBids = await getConfirmedBids();
+  const existingBid = confirmedBids.find((entry) => bidIdentityKey(entry) === bid.targetKey);
   const confirmedBid = {
-    id: bid.id,
+    id: existingBid?.id || bid.id,
     amount: bid.amountArs,
     createAt: Date.now(),
     description: metadata.description,
@@ -468,6 +518,10 @@ async function confirmBid(bid) {
     sourceUrl: metadata.url,
   };
   const savedBid = await store.insert(confirmedBid);
+  bid.persistedBidId = confirmedBid.id;
+  bid.status = 'confirmed';
+  bid.paymentStatus = 'SUCCESS';
+  completedBids.set(bid.id, bid);
   pendingBids.delete(bid.id);
   return savedBid;
 }
@@ -478,6 +532,14 @@ async function expireOldBids() {
     if (now > bid.expiresAt) {
       pendingBids.delete(bidId);
     }
+  }
+  for (const [bidId, bid] of completedBids) {
+    if (now > bid.expiresAt + TTL_MS) {
+      completedBids.delete(bidId);
+    }
+  }
+  for (const [bidId, expiresAt] of cancelledBids) {
+    if (now > expiresAt) cancelledBids.delete(bidId);
   }
 }
 
@@ -572,7 +634,7 @@ function verifyWebhookSignature(rawBody, receivedSignature) {
 }
 
 function paymentIsConfirmed(payment, bid) {
-  return payment.paymentStatus === 'SUCCESS' && (!payment.amount || payment.amount === bid.amountArs);
+  return payment.paymentStatus === 'SUCCESS' && (!payment.amount || payment.amount === bid.paymentAmountArs);
 }
 
 /*
@@ -684,24 +746,97 @@ app.get('/api/leaderboard', async (req, res) => {
   }
 });
 
+app.get('/api/bids/lookup', rateLimit(120, 60_000), async (req, res) => {
+  try {
+    ensureInstantConfigured();
+    const normalizedTarget = normalizeTarget(req.query.target);
+    const targetKey = targetIdentityKey(normalizedTarget);
+    const confirmedBids = await getConfirmedBids();
+    const existingBid = confirmedBids.find((entry) => bidIdentityKey(entry) === targetKey) || null;
+    const topAmountArs = confirmedBids[0]?.amount || 0;
+    const minimumTopBidArs = minimumTopBidArsFromBids(confirmedBids);
+    const requestedAmountArs = Number(req.query.amountArs);
+    const selectedAmountArs = Number.isSafeInteger(requestedAmountArs)
+      ? requestedAmountArs
+      : minimumTopBidArs;
+    const currentAmountArs = existingBid?.amount || 0;
+    const minimumFinalAmountArs = existingBid ? currentAmountArs + BID_INCREMENT_ARS : MIN_BID_ARS;
+    const paymentAmountArs = existingBid
+      ? Math.max(0, selectedAmountArs - currentAmountArs)
+      : Math.max(0, selectedAmountArs);
+    const paymentToFirstArs = existingBid
+      ? Math.max(0, minimumTopBidArs - currentAmountArs)
+      : minimumTopBidArs;
+    const comparisonBids = existingBid ? confirmedBids.filter((entry) => entry.id !== existingBid.id) : confirmedBids;
+
+    return res.json({
+      exists: Boolean(existingBid),
+      targetKey,
+      displayName: existingBid?.name || normalizedTarget.label,
+      currentAmountArs,
+      currentPosition: existingBid ? confirmedBids.findIndex((entry) => entry.id === existingBid.id) + 1 : null,
+      topAmountArs,
+      minimumTopBidArs,
+      minimumFinalAmountArs,
+      selectedAmountArs,
+      paymentAmountArs,
+      paymentToFirstArs,
+      canUpdate: !existingBid || selectedAmountArs >= minimumFinalAmountArs,
+      canBeFirst: selectedAmountArs >= minimumTopBidArs,
+      projectedPosition: projectedPositionFromBids(selectedAmountArs, comparisonBids),
+    });
+  } catch (error) {
+    if (error.message.includes('InstantDB no está configurado')) return res.status(503).json({ error: error.message });
+    if (error.message.includes('Pegá') || error.message.includes('URL')) {
+      return res.status(400).json({ error: error.message });
+    }
+    console.error('Error consultando target:', error.message);
+    return res.status(502).json({ error: 'No pudimos consultar ese destino.' });
+  }
+});
+
 app.post('/api/bids', rateLimit(BID_CREATION_RATE_LIMIT, BID_CREATION_RATE_WINDOW_MS), async (req, res) => {
   let bid;
   let paymentCreated = false;
+  let targetKey = null;
   try {
     ensureInstantConfigured();
     await expireOldBids();
     const { target, amountArs: rawAmountArs, amount } = req.body || {};
     const normalizedTarget = normalizeTarget(target);
+    targetKey = targetIdentityKey(normalizedTarget);
+    const pendingDuplicate = [...pendingBids.values()].find((entry) => entry.targetKey === targetKey);
+    if (pendingDuplicate) {
+      // Una orden ya creada sigue siendo válida aunque la persona haya
+      // cerrado el modal. Reutilizarla evita duplicar pagos Talo y permite
+      // volver a abrir el mismo flujo durante las pruebas.
+      if (pendingDuplicate.paymentId && pendingDuplicate.paymentAlias) {
+        return res.status(200).json(pendingPaymentResponse(pendingDuplicate, true));
+      }
+      return res.status(409).json({ error: 'El pago anterior todavía se está generando. Probá de nuevo en unos segundos.' });
+    }
+    if (activeTargetKeys.has(targetKey)) {
+      return res.status(409).json({ error: 'Ya hay un pago pendiente para este handle o website.' });
+    }
+    activeTargetKeys.add(targetKey);
+
+    const confirmedBids = await getConfirmedBids();
+    const existingBid = confirmedBids.find((entry) => bidIdentityKey(entry) === targetKey) || null;
+    const previousAmountArs = existingBid?.amount || 0;
     const amountArs = Math.floor(Number(rawAmountArs ?? amount));
-    const requiredBidArs = MIN_BID_ARS;
+    const requiredBidArs = existingBid ? previousAmountArs + BID_INCREMENT_ARS : MIN_BID_ARS;
 
     if (!Number.isSafeInteger(amountArs) || amountArs < requiredBidArs || amountArs % BID_INCREMENT_ARS !== 0) {
       return res.status(400).json({
-        error: `El monto mínimo para entrar es ${formatArs(requiredBidArs)} y las pujas avanzan de a ${formatArs(BID_INCREMENT_ARS)}.`,
+        error: existingBid
+          ? `${existingBid.name} ya está en ${formatArs(previousAmountArs)}. Para subirlo, ofertá al menos ${formatArs(requiredBidArs)}.`
+          : `El monto mínimo para entrar es ${formatArs(requiredBidArs)} y las pujas avanzan de a ${formatArs(BID_INCREMENT_ARS)}.`,
         requiredBidArs,
+        existingAmountArs: previousAmountArs || null,
       });
     }
     if (amountArs > 1_000_000_000) return res.status(400).json({ error: 'Monto fuera de rango.' });
+    const paymentAmountArs = amountArs - previousAmountArs;
 
     const displayName = normalizedTarget.label;
     const fallbackMetadata = targetFallbackMetadata(normalizedTarget);
@@ -725,6 +860,9 @@ app.post('/api/bids', rateLimit(BID_CREATION_RATE_LIMIT, BID_CREATION_RATE_WINDO
       description: fallbackMetadata.description,
       url: fallbackMetadata.url,
       amountArs,
+      paymentAmountArs,
+      previousAmountArs,
+      targetKey,
       status: 'pending',
       paymentStatus: 'PENDING',
       createdAt: Date.now(),
@@ -732,15 +870,18 @@ app.post('/api/bids', rateLimit(BID_CREATION_RATE_LIMIT, BID_CREATION_RATE_WINDO
       paymentId: null,
       normalizedTarget,
       initialProjectedPosition: null,
+      persistedBidId: existingBid?.id || null,
     };
     pendingBids.set(id, bid);
 
     // La creación del pago no espera metadata ni una lectura completa del
     // ranking. La metadata se resuelve sólo después de confirmar el pago.
     const paymentPromise = createTaloPayment({
-      amountArs,
+      amountArs: paymentAmountArs,
       externalId: id,
-      motive: `Puja ${displayName} - ${formatArs(amountArs)}`,
+      motive: existingBid
+        ? `Actualización ${displayName} - diferencia ${formatArs(paymentAmountArs)} (final ${formatArs(amountArs)})`
+        : `Puja ${displayName} - ${formatArs(amountArs)}`,
     }).then((payment) => {
       paymentCreated = true;
       const providerExpiresAt = payment.expiresAt && payment.expiresAt > Date.now() ? payment.expiresAt : null;
@@ -756,16 +897,7 @@ app.post('/api/bids', rateLimit(BID_CREATION_RATE_LIMIT, BID_CREATION_RATE_WINDO
       return payment;
     });
     const payment = await paymentPromise;
-    return res.status(201).json({
-      bidId: id,
-      alias: payment.alias,
-      cvu: payment.cvu,
-      qrData: payment.qrData,
-      paymentUrl: payment.paymentUrl,
-      amountArs,
-      expiresAt: bid.expiresAt,
-      projectedPosition: null,
-    });
+    return res.status(201).json(pendingPaymentResponse(bid));
   } catch (error) {
     // Las pujas pendientes viven sólo en memoria. Si Talo ya creó la orden,
     // conservamos esa entrada para que el webhook pueda confirmarla.
@@ -778,6 +910,8 @@ app.post('/api/bids', rateLimit(BID_CREATION_RATE_LIMIT, BID_CREATION_RATE_WINDO
     }
     console.error('Error creando puja/pago:', error.message);
     return res.status(502).json({ error: 'No pudimos generar el pago. Probá de nuevo.' });
+  } finally {
+    if (targetKey) activeTargetKeys.delete(targetKey);
   }
 });
 
@@ -794,6 +928,16 @@ app.post('/api/bids/:id/click', rateLimit(BID_CLICK_RATE_LIMIT, BID_CLICK_RATE_W
   }
 });
 
+app.post('/api/bids/:id/cancel', rateLimit(30, 60_000), (req, res) => {
+  const bid = pendingBids.get(req.params.id);
+  if (!bid) return res.status(204).end();
+
+  pendingBids.delete(bid.id);
+  activeTargetKeys.delete(bid.targetKey);
+  cancelledBids.set(bid.id, Date.now() + TTL_MS);
+  return res.status(204).end();
+});
+
 // Sólo disponible en Sandbox. Usa el faucet oficial de Talo para simular una
 // transferencia entrante por el monto exacto de la orden.
 app.post('/api/bids/:id/mock-payment', rateLimit(10, 60_000), async (req, res) => {
@@ -803,8 +947,8 @@ app.post('/api/bids/:id/mock-payment', rateLimit(10, 60_000), async (req, res) =
     if (!bid) return res.status(404).json({ error: 'No existe una puja pendiente.' });
     if (!bid.paymentCvu) return res.status(409).json({ error: 'La orden todavía no tiene CVU disponible.' });
 
-    await getTalo().sandbox.simulateCvuTransfer(bid.paymentCvu, { amount: bid.amountArs });
-    return res.json({ ok: true, amountArs: bid.amountArs, paymentStatus: 'PENDING' });
+    await getTalo().sandbox.simulateCvuTransfer(bid.paymentCvu, { amount: bid.paymentAmountArs });
+    return res.json({ ok: true, amountArs: bid.paymentAmountArs, paymentStatus: 'PENDING' });
   } catch (error) {
     console.error('Error simulando pago Sandbox:', error.message);
     return res.status(502).json({ error: 'No pudimos simular la transferencia en Sandbox.' });
@@ -815,7 +959,7 @@ app.get('/api/bids/:id/status', rateLimit(60, 60_000), async (req, res) => {
   try {
     ensureInstantConfigured();
     await expireOldBids();
-    let bid = pendingBids.get(req.params.id);
+    let bid = pendingBids.get(req.params.id) || completedBids.get(req.params.id);
     const wasPending = Boolean(bid);
     let confirmedBids = null;
     if (!bid) {
@@ -841,7 +985,7 @@ app.get('/api/bids/:id/status', rateLimit(60, 60_000), async (req, res) => {
     if (wasPending || !confirmedBids) confirmedBids = await getConfirmedBids();
     const position = pending
       ? projectedPositionFromBids(bid.amountArs, confirmedBids)
-      : confirmedBids.findIndex((entry) => entry.id === bid.id) + 1;
+      : confirmedBids.findIndex((entry) => entry.id === (bid.persistedBidId || bid.id)) + 1;
     if (pending && !Number.isInteger(bid.initialProjectedPosition)) {
       bid.initialProjectedPosition = position;
     }
