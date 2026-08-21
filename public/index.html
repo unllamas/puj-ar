@@ -128,10 +128,7 @@
       </section>
 
       <section id="ranking" class="hidden w-full max-w-2xl mx-auto px-2">
-        <div
-          id="board"
-          class="overflow-hidden flex flex-col gap-px bg-white/10 rounded-2xl border border-white/10 bg-neutral-900"
-        ></div>
+        <div id="board" class="flex flex-col gap-4"></div>
         <div id="paginationFooter" class="mt-5 flex items-center justify-center gap-5 text-xs text-white/40">
           <button id="previousPage" type="button" aria-label="Página anterior" class="btn btn-icon btn-secondary">
             <i data-lucide="chevron-left" class="h-4 w-4"></i>
@@ -285,7 +282,8 @@
       let bidStep = 1000;
       let minimumTopBidArs = 1000;
       let entries = [];
-      let currentPage = 1;
+      const initialPageParam = Number.parseInt(new URLSearchParams(window.location.search).get('page'), 10);
+      let currentPage = Number.isInteger(initialPageParam) && initialPageParam > 0 ? initialPageParam : 1;
       let pageSize = 25;
       let totalEntries = 0;
       let totalPages = 1;
@@ -314,6 +312,15 @@
       const $ = (id) => document.getElementById(id);
       const fmtArs = (value) => '$' + Number(value).toLocaleString('es-AR', { maximumFractionDigits: 0 });
       const track = (name, data) => window.trackAnalyticsEvent?.(name, data);
+      function withUtmSource(rawUrl) {
+        try {
+          const url = new URL(rawUrl, window.location.href);
+          url.searchParams.set('utm_source', 'puj.ar');
+          return url.href;
+        } catch {
+          return rawUrl;
+        }
+      }
       function registerBidClick(entry) {
         if (!entry?.id) return;
         const endpoint = `/api/bids/${encodeURIComponent(entry.id)}/click`;
@@ -620,6 +627,26 @@
         $('nextPage').disabled = currentPage >= totalPages;
       }
 
+      function pageFromUrl() {
+        const value = Number.parseInt(new URLSearchParams(window.location.search).get('page'), 10);
+        return Number.isInteger(value) && value > 0 ? value : 1;
+      }
+
+      function syncPageUrl(page, replace = false) {
+        const url = new URL(window.location.href);
+        if (page > 1) url.searchParams.set('page', String(page));
+        else url.searchParams.delete('page');
+        const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+        if (nextUrl === `${window.location.pathname}${window.location.search}${window.location.hash}`) return;
+        window.history[replace ? 'replaceState' : 'pushState']({}, '', nextUrl);
+      }
+
+      async function navigateToPage(page) {
+        const nextPage = Math.max(1, page);
+        syncPageUrl(nextPage);
+        await loadBoard(nextPage);
+      }
+
       async function loadBoard(page = currentPage) {
         boardRequestController?.abort();
         const requestController = new AbortController();
@@ -642,6 +669,7 @@
           }
           entries = data.entries || [];
           currentPage = data.page || 1;
+          syncPageUrl(currentPage, true);
           pageSize = data.pageSize || 25;
           totalEntries = data.total || 0;
           totalPages = data.totalPages || 1;
@@ -657,9 +685,9 @@
           show('ranking');
           renderPagination();
 
-          entries.forEach((entry) => {
+          const createEntryCard = (entry) => {
             const card = document.createElement('a');
-            card.href = entry.url;
+            card.href = withUtmSource(entry.url);
             card.target = '_blank';
             card.rel = 'noopener noreferrer nofollow';
             card.addEventListener(
@@ -674,25 +702,25 @@
             );
             const podiumStyles = {
               1: {
-                row: 'bg-gradient-to-l from-white/[0.2] hover:from-[#003de6]/[0.2]',
+                row: 'bg-gradient-to-l from-yellow-900/20 hover:from-yellow-900/40 hover:to-neutral-900',
                 badge: 'bg-white text-black ring-2 ring-white/30',
                 // icon: 'crown',
                 // value: 'text-white',
               },
               2: {
-                row: 'bg-gradient-to-l from-white/[0.1] hover:from-[#003de6]/[0.1]',
+                row: 'bg-gradient-to-l from-neutral-900/80 hover:bg-neutral-900',
                 badge: 'bg-white/70 text-black ring-2 ring-white/15',
                 // icon: 'medal',
                 // value: 'text-white/80',
               },
               3: {
-                row: 'bg-gradient-to-l from-white/[0.06] hover:from-[#003de6]/[0.06]',
+                row: 'bg-gradient-to-l from-neutral-900/40 hover:bg-neutral-900',
                 badge: 'bg-white/45 text-black ring-2 ring-white/10',
                 // icon: 'award',
                 // value: 'text-white/65',
               },
             }[entry.position];
-            card.className = `flex items-center gap-4 p-6 bg-black transition ${podiumStyles?.row || 'hover:bg-white/[0.04]'}`;
+            card.className = `flex items-center gap-4 border-b border-white/10 p-6 last:border-b-0 bg-black transition ${podiumStyles?.row || 'hover:bg-neutral-900'}`;
 
             const position = document.createElement('span');
             position.className = 'w-8 shrink-0 text-center text-xl font-bold text-white/25';
@@ -714,7 +742,7 @@
               avatar.src = 'https://api.dicebear.com/9.x/shapes/png?seed=primerea';
             };
             avatar.alt = '';
-            avatar.className = `h-10 w-10 rounded-xl bg-white/10 object-cover ${podiumStyles ? 'ring-2 ring-offset-2 ring-offset-[#000] ' + (entry.position === 1 ? 'ring-white' : entry.position === 2 ? 'ring-transparent' : 'ring-transparent') : ''}`;
+            avatar.className = `h-10 w-10 rounded-xl bg-white/10 object-cover ${podiumStyles ? 'ring-2 ring-offset-2 ring-offset-[#000] ' + (entry.position === 1 ? 'ring-yellow-500' : entry.position === 2 ? 'ring-transparent' : 'ring-transparent') : ''}`;
 
             const details = document.createElement('span');
             details.className = 'min-w-0 flex-1';
@@ -743,7 +771,24 @@
             amount.append(value, entered);
 
             card.append(position, avatar, details, amount);
-            board.appendChild(card);
+            return card;
+          };
+
+          const groups =
+            currentPage === 1
+              ? [
+                  { entries: entries.filter((entry) => entry.position === 1) },
+                  { entries: entries.filter((entry) => entry.position === 2 || entry.position === 3) },
+                  { entries: entries.filter((entry) => entry.position >= 4) },
+                ]
+              : [{ entries }];
+
+          groups.forEach((group) => {
+            if (!group.entries.length) return;
+            const groupCard = document.createElement('div');
+            groupCard.className = 'overflow-hidden rounded-2xl border border-white/10 bg-neutral-900';
+            group.entries.forEach((entry) => groupCard.appendChild(createEntryCard(entry)));
+            board.appendChild(groupCard);
           });
           lucide.createIcons();
         } catch (error) {
@@ -1010,11 +1055,11 @@
       });
       $('previousPage').addEventListener('click', () => {
         track('leaderboard_page_changed', { direction: 'previous', page: currentPage - 1 });
-        loadBoard(currentPage - 1);
+        navigateToPage(currentPage - 1);
       });
       $('nextPage').addEventListener('click', () => {
         track('leaderboard_page_changed', { direction: 'next', page: currentPage + 1 });
-        loadBoard(currentPage + 1);
+        navigateToPage(currentPage + 1);
       });
       $('quickBidForm').addEventListener('submit', (event) => {
         event.preventDefault();
@@ -1029,8 +1074,9 @@
         hide('successModal');
         loadBoard();
       });
+      window.addEventListener('popstate', () => loadBoard(pageFromUrl()));
 
-      loadBoard();
+      loadBoard(currentPage);
       loadRuntimeConfig();
       setInterval(loadBoard, 15000);
       lucide.createIcons();

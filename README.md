@@ -9,7 +9,7 @@ Ranking argentino de sitios y perfiles de X/Twitter. Una persona ingresa una URL
 | UI inspirada en outbid.lol | ✅ Integrado | Landing, selector de oferta, ranking, modal QR y footer. |
 | Ranking | ✅ Integrado | Ordena por monto confirmado en ARS; las pujas pendientes no ocupan lugar. |
 | Oferta mínima | ✅ Integrado | Entrada general desde $1.000. Para ser #1: último #1 confirmado + $1.000. |
-| Paginación | ✅ Integrado | 25 registros por página. |
+| Paginación | ✅ Integrado | 25 registros por página; la página se conserva con `?page=N`. |
 | Persistencia | ✅ InstantDB integrado | Backend con `@instantdb/admin`; schema y permisos publicados en el app configurado. Las credenciales viven sólo en `.env`. |
 | Normalización de URL/handle | ✅ Integrado | Acepta `@handle`, URLs con protocolo, `www.` y dominios sin protocolo. |
 | Metadata de sitios | ✅ Integrado | Lee Open Graph, Twitter Cards, `<title>`, descripción y canonical server-side. |
@@ -63,11 +63,12 @@ Ranking argentino de sitios y perfiles de X/Twitter. Una persona ingresa una URL
 ### 6. Handle o website ya existente
 
 1. Mientras escribe, el frontend consulta si el destino ya forma parte del ranking.
-2. Si existe, muestra una ayuda como `Paga únicamente la diferencia $X para estar #1`.
-3. El monto elegido sigue representando el valor final que tendrá ese destino.
-4. Al pujar, el backend vuelve a validar el monto actual antes de crear el pago.
-5. Si el destino vale `$4.000` y el nuevo valor final es `$7.000`, Talo recibe una orden por `$3.000`.
-6. Cuando el pago se confirma, se actualiza la entrada existente y no se crea un duplicado.
+2. Si existe, el selector reemplaza el monto mostrado por la diferencia necesaria para quedar #1.
+3. No se muestra una ayuda adicional debajo del input.
+4. Internamente, el frontend calcula el valor final como monto actual + diferencia.
+5. Al pujar, el backend vuelve a validar el monto actual antes de crear el pago.
+6. Si el destino vale `$4.000` y el nuevo valor final es `$7.000`, Talo recibe una orden por `$3.000`.
+7. Cuando el pago se confirma, se actualiza la entrada existente y no se crea un duplicado.
 
 ### Regla de ranking
 
@@ -78,7 +79,8 @@ Ranking argentino de sitios y perfiles de X/Twitter. Una persona ingresa una URL
 - El ranking se ordena por `amount` descendente y, en empate, gana el `createAt` más antiguo.
 - Los pagos pendientes no reservan una posición hasta confirmarse.
 - Cada `+` suma `$1.000` y cada `−` resta `$1.000`, respetando el mínimo vigente.
-- Al cargar o actualizar la página, el selector se sincroniza con el mínimo vigente para reclamar el #1 y muestra `#1`. Después de usar `+` o `−`, se respeta la elección manual del usuario.
+- Al cargar o actualizar la página, el selector se sincroniza con el mínimo vigente para reclamar el #1 y muestra `#1`. Para destinos existentes muestra la diferencia necesaria; después de usar `+` o `−`, se respeta la elección manual del usuario.
+- Los enlaces de las cards agregan `utm_source=puj.ar` al abrir el sitio o perfil, preservando sus parámetros y fragments existentes.
 
 ## Normalización del destino
 
