@@ -451,15 +451,20 @@ function minimumTopBidArsFromBids(bids) {
 
 async function confirmBid(bid) {
   if (!pendingBids.has(bid.id)) return store.get(bid.id);
+  const normalizedTarget = bid.normalizedTarget || normalizeTarget(bid.sourceUrl);
+  const metadata = await resolveTargetMetadata(normalizedTarget);
   const confirmedBid = {
     id: bid.id,
     amount: bid.amountArs,
     createAt: Date.now(),
-    description: bid.description,
+    description: metadata.description,
     name: bid.displayName,
     type: bid.type,
-    imageUrl: bid.type === 'x' ? safeXImageUrl(bid.imageUrl, bid.handle || bid.displayName) : bid.imageUrl,
-    sourceUrl: bid.sourceUrl,
+    imageUrl:
+      bid.type === 'x'
+        ? safeXImageUrl(metadata.imageUrl, bid.handle || bid.displayName)
+        : metadata.imageUrl,
+    sourceUrl: metadata.url,
   };
   const savedBid = await store.insert(confirmedBid);
   pendingBids.delete(bid.id);
@@ -724,12 +729,13 @@ app.post('/api/bids', rateLimit(BID_CREATION_RATE_LIMIT, BID_CREATION_RATE_WINDO
       createdAt: Date.now(),
       expiresAt: Date.now() + TTL_MS,
       paymentId: null,
-      initialProjectedPosition: 1,
+      normalizedTarget,
+      initialProjectedPosition: null,
     };
     pendingBids.set(id, bid);
 
-    // Metadata, ranking and Talo son independientes. Ejecutarlos en paralelo
-    // evita que la factura espere a que termine el resolver del sitio.
+    // La creación del pago no espera metadata ni una lectura completa del
+    // ranking. La metadata se resuelve sólo después de confirmar el pago.
     const paymentPromise = createTaloPayment({
       amountArs,
       externalId: id,
@@ -748,18 +754,7 @@ app.post('/api/bids', rateLimit(BID_CREATION_RATE_LIMIT, BID_CREATION_RATE_WINDO
       });
       return payment;
     });
-    const [metadata, confirmedBids, payment] = await Promise.all([
-      resolveTargetMetadata(normalizedTarget),
-      getConfirmedBids(),
-      paymentPromise,
-    ]);
-    Object.assign(bid, {
-      sourceUrl: metadata.url,
-      imageUrl: metadata.imageUrl,
-      description: metadata.description,
-      url: metadata.url,
-      initialProjectedPosition: projectedPositionFromBids(amountArs, confirmedBids),
-    });
+    const payment = await paymentPromise;
     return res.status(201).json({
       bidId: id,
       alias: payment.alias,
@@ -768,7 +763,7 @@ app.post('/api/bids', rateLimit(BID_CREATION_RATE_LIMIT, BID_CREATION_RATE_WINDO
       paymentUrl: payment.paymentUrl,
       amountArs,
       expiresAt: bid.expiresAt,
-      projectedPosition: bid.initialProjectedPosition,
+      projectedPosition: null,
     });
   } catch (error) {
     // Las pujas pendientes viven sólo en memoria. Si Talo ya creó la orden,
@@ -846,6 +841,9 @@ app.get('/api/bids/:id/status', rateLimit(60, 60_000), async (req, res) => {
     const position = pending
       ? projectedPositionFromBids(bid.amountArs, confirmedBids)
       : confirmedBids.findIndex((entry) => entry.id === bid.id) + 1;
+    if (pending && !Number.isInteger(bid.initialProjectedPosition)) {
+      bid.initialProjectedPosition = position;
+    }
     const topAmountArs = confirmedBids[0]?.amount || 0;
     return res.json({
       status: pending ? bid.status : 'confirmed',

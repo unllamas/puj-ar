@@ -115,7 +115,7 @@
                 autocomplete="url"
                 placeholder="tu-web.com o @handle"
                 aria-label="tu-web.com o @handle"
-                class="min-w-0 h-full flex-1 bg-transparent pr-16 text-sm text-white outline-none placeholder:text-neutral-500"
+                class="min-w-0 h-16 flex-1 bg-transparent pr-16 text-sm text-white outline-none placeholder:text-neutral-500"
               />
             </div>
             <div
@@ -312,7 +312,12 @@
         const endpoint = `/api/bids/${encodeURIComponent(entry.id)}/click`;
         const payload = new Blob(['{}'], { type: 'application/json' });
         if (navigator.sendBeacon?.(endpoint, payload)) return;
-        fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', keepalive: true }).catch(() => {});
+        fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}',
+          keepalive: true,
+        }).catch(() => {});
       }
       function identityTypeForTarget(value) {
         const candidate = String(value || '').trim();
@@ -505,12 +510,15 @@
             card.href = entry.url;
             card.target = '_blank';
             card.rel = 'noopener noreferrer nofollow';
-            card.addEventListener('click', () =>
-              (track('leaderboard_entry_clicked', {
-                position: entry.position,
-                identity_type: entry.identityType,
-              }),
-              registerBidClick(entry)),
+            card.addEventListener(
+              'click',
+              () => (
+                track('leaderboard_entry_clicked', {
+                  position: entry.position,
+                  identity_type: entry.identityType,
+                }),
+                registerBidClick(entry)
+              ),
             );
             const podiumStyles = {
               1: {
@@ -559,12 +567,18 @@
             const details = document.createElement('span');
             details.className = 'min-w-0 flex-1';
             const title = document.createElement('span');
-            title.className = 'block truncate font-semibold text-white/85';
+            title.className = 'min-w-0 truncate font-semibold text-white/85';
             title.textContent = entry.title;
+            const clicks = document.createElement('span');
+            clicks.className = 'shrink-0 text-xs text-neutral-500';
+            clicks.textContent = `${Number(entry.clicks || 0).toLocaleString('es-AR')} clicks`;
+            const titleRow = document.createElement('span');
+            titleRow.className = 'flex min-w-0 items-center gap-2';
+            titleRow.append(title, clicks);
             const description = document.createElement('span');
             description.className = 'block truncate text-xs text-white/35';
             description.textContent = entry.description || entry.handle || entry.url;
-            details.append(title, description);
+            details.append(titleRow, description);
 
             const amount = document.createElement('span');
             amount.className = 'text-right';
@@ -574,10 +588,7 @@
             const entered = document.createElement('span');
             entered.className = 'block text-xs text-neutral-500';
             entered.textContent = timeAgo(entry.confirmedAt);
-            const clicks = document.createElement('span');
-            clicks.className = 'block text-xs text-neutral-500';
-            clicks.textContent = `${Number(entry.clicks || 0).toLocaleString('es-AR')} clicks`;
-            amount.append(value, clicks, entered);
+            amount.append(value, entered);
 
             card.append(position, avatar, details, amount);
             board.appendChild(card);

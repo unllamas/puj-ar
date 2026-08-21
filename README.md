@@ -32,10 +32,11 @@ Ranking argentino de sitios y perfiles de X/Twitter. Una persona ingresa una URL
 ### 2. Primera persona reclama el #1 por $1.000
 
 1. Ingresa una URL o un `@handle`.
-2. El backend normaliza el destino y obtiene la metadata.
+2. El backend normaliza el destino.
 3. Se crea una orden de Talo por `$1.000` exactos.
 4. Se abre el modal con QR, alias, monto y vencimiento.
-6. El puesto sólo se confirma después de que Talo informa un pago `SUCCESS` por el monto exacto.
+5. El puesto sólo se confirma después de que Talo informa un pago `SUCCESS` por el monto exacto.
+6. Recién después del pago exitoso se consulta la metadata y se persiste el bid.
 7. Al confirmarse, la persona ocupa el #1 y el próximo mínimo para #1 pasa a ser `$2.000`.
 
 ### 3. Segunda persona quiere el #1 por $2.000
@@ -92,7 +93,7 @@ Reglas:
 
 ## Metadata para el leaderboard
 
-La ficha se resuelve en el backend antes de crear el pago y no se puede personalizar desde el frontend.
+La ficha se resuelve en el backend después de confirmar el pago y no se puede personalizar desde el frontend.
 
 ### Sitios web
 
