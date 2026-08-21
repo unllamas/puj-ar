@@ -31,6 +31,7 @@ async function findBid(bidId) {
 function bidFields(bid) {
   const fields = {
     amount: bid.amount,
+    clicks: Math.max(0, Math.floor(Number(bid.clicks) || 0)),
     createAt: bid.createAt,
     description: bid.description,
     name: bid.name,
@@ -60,6 +61,7 @@ function hydrateBid(record) {
   return {
     id: record.id,
     amount: Number(record.amount),
+    clicks: Math.max(0, Math.floor(Number(record.clicks) || 0)),
     createAt: Number(record.createAt),
     description: record.description,
     name: record.name,
@@ -68,6 +70,8 @@ function hydrateBid(record) {
     sourceUrl: record.sourceUrl,
   };
 }
+
+const clickUpdateQueues = new Map();
 
 const bidsStore = {
   async list() {
@@ -78,8 +82,32 @@ const bidsStore = {
   },
   async insert(bid) {
     const entityId = bid.id || id();
-    await getDb().transact(getDb().tx.bids[entityId].update(bidFields(bid)));
+    await getDb().transact(
+      getDb().tx.bids[entityId].update(
+        bidFields({
+          ...bid,
+          clicks: Number.isFinite(Number(bid.clicks)) ? Math.max(0, Math.floor(Number(bid.clicks))) : 0,
+        }),
+      ),
+    );
     return { ...bid, id: entityId };
+  },
+  async incrementClicks(bidId) {
+    const previous = clickUpdateQueues.get(bidId) || Promise.resolve();
+    const next = previous
+      .catch(() => {})
+      .then(async () => {
+        const record = await findBid(bidId);
+        if (!record) return null;
+        const clicks = Math.max(0, Math.floor(Number(record.clicks) || 0)) + 1;
+        await getDb().transact(getDb().tx.bids[bidId].update({ clicks }));
+        return clicks;
+      })
+      .finally(() => {
+        if (clickUpdateQueues.get(bidId) === next) clickUpdateQueues.delete(bidId);
+      });
+    clickUpdateQueues.set(bidId, next);
+    return next;
   },
 };
 

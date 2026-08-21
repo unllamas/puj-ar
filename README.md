@@ -19,7 +19,7 @@ Ranking argentino de sitios y perfiles de X/Twitter. Una persona ingresa una URL
 | Verificación real de pagos | ✅ Integrada | Webhook + consulta autenticada a Talo; requiere credenciales y URL HTTPS pública. |
 | Base de datos | ✅ Integración lista | `bids` es la fuente única del ranking; los visitantes ya no se guardan en InstantDB. |
 | Autenticación de usuarios | ⏳ Pendiente | No es necesaria para el MVP de puja rápida, pero será necesaria para administración y disputas. |
-| Analytics | ✅ PostHog integrado | PostHog registra pageviews y eventos; los visitantes no se persisten ni se muestran desde InstantDB. |
+| Analytics | ✅ Vercel Web Analytics integrado | Vercel registra pageviews y eventos; los visitantes no se persisten en InstantDB. |
 
 ## Flujos funcionales
 
@@ -124,6 +124,7 @@ Se crea una fila únicamente después de que el pago se confirma. Contiene sólo
 
 - `id`: id implícito de InstantDB y de la puja.
 - `amount`: oferta confirmada en ARS.
+- `clicks`: cantidad de clicks registrados sobre la ficha pública.
 - `createAt`: timestamp de confirmación y creación del registro.
 - `description`: metadata obtenida server-side.
 - `name`: `@handle` para X o `dominio.com` para websites.
@@ -135,7 +136,7 @@ No se guardan estados de pago, alias, CVU, QR, posiciones calculadas ni títulos
 
 ### Visitantes y analytics
 
-Los visitantes no se guardan en InstantDB ni se muestran desde el ranking. PostHog administra pageviews y eventos de forma independiente.
+Los visitantes no se guardan en InstantDB. Vercel Web Analytics administra pageviews y eventos desde el dashboard del proyecto. Los clicks de cada bid sí se guardan en InstantDB porque forman parte de la tabla pública del ranking.
 
 ### Registro de ranking
 
@@ -145,6 +146,7 @@ El registro persistido queda reducido a:
 {
   "id": "uuid",
   "amount": 4000,
+  "clicks": 12,
   "createAt": 1787221129381,
   "description": "Descripción obtenida del sitio",
   "name": "ejemplo.com",
@@ -158,23 +160,17 @@ El #1 siempre es `bids[0]` después de ordenar por `amount DESC, createAt ASC`. 
 
 ## Integraciones
 
-### PostHog — ✅ Integrado
+### Vercel Web Analytics — ✅ Integrado
 
-PostHog se utiliza como fuente de analytics, no como base de datos de negocio.
+Vercel Web Analytics se utiliza para pageviews y eventos, no como base de datos de negocio.
 
 #### Tracking del navegador
 
-`public/analytics-client.js` carga el tracker de PostHog sólo cuando existe `POSTHOG_KEY`. PostHog registra automáticamente el pageview y recibe los eventos de producto definidos más abajo. El host está fijo en `https://us.i.posthog.com` para mantener una sola variable de entorno.
+`public/analytics-client.js` inicializa `window.va` y carga `/_vercel/insights/script.js` desde el propio proyecto. Vercel registra automáticamente los pageviews y recibe los eventos de producto definidos más abajo.
 
-#### Variables
+#### Configuración
 
-```env
-POSTHOG_KEY=phc_XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
-```
-
-La Project API Key (`phc_...`) está diseñada para usarse en el navegador. No se agregan Personal API Keys ni credenciales privadas al frontend.
-
-Si `POSTHOG_KEY` no está configurado, no se carga ningún tracker y el contador de visitantes permanece oculto en la UI. La consulta server-side de métricas de PostHog queda fuera de esta integración mínima porque requeriría una credencial privada adicional.
+No requiere variables de entorno. Hay que habilitar **Analytics** en el proyecto de Vercel y volver a desplegar. En el plan Hobby se registran pageviews; los custom events dependen del plan de Vercel.
 
 #### Eventos implementados
 
@@ -206,7 +202,7 @@ Todavía no se implementan porque necesitan decisiones de producto o de backend:
 
 #### Funnels recomendados
 
-Los funnels se pueden crear en el panel de PostHog usando los eventos anteriores. No hace falta crear otra tabla ni guardar estados en InstantDB.
+Los funnels se pueden crear en el panel de Vercel usando los eventos anteriores. No hace falta crear otra tabla ni guardar estados en InstantDB.
 
 **Funnel principal: de visita a puja confirmada**
 
@@ -253,7 +249,7 @@ bid_started
 → bid_confirmed
 ```
 
-En PostHog también se pueden segmentar estos funnels por `identity_type` (`x` o `website`) y por `amount_ars`.
+En Vercel también se pueden segmentar estos funnels por `identity_type` (`x` o `website`) y por `amount_ars`.
 
 ### Talo Pay — ✅ Integrado con selector de ambiente
 
@@ -320,9 +316,9 @@ Query params:
 - `page`: página, inicia en `1`.
 - `amountArs`: monto en ARS para calcular la posición proyectada.
 
-Devuelve `pageSize: 25`, total, páginas, mínimo general, mínimo para #1 y las entradas confirmadas, incluyendo `confirmedAt` para mostrar hace cuánto se confirmó cada puja.
+Devuelve `pageSize: 25`, total, páginas, mínimo general, mínimo para #1 y las entradas confirmadas, incluyendo `confirmedAt` para mostrar hace cuánto se confirmó cada puja y `clicks` para mostrar la cantidad de clicks de cada bid.
 
-El campo `visitors24h` se mantiene como `null` porque esta integración sólo usa la Project API Key pública de PostHog; consultar métricas server-side requeriría una credencial privada adicional. Por eso la UI oculta el contador cuando no hay un valor disponible.
+El campo `visitors24h` se mantiene como `null`: la analítica de visitantes se consulta desde Vercel. La UI conserva el espacio preparado para ese contador, pero no inventa un valor ni lo persiste en InstantDB.
 
 ### `POST /api/bids`
 
@@ -341,6 +337,10 @@ El servidor normaliza el target, resuelve metadata, crea el pago Talo por el mon
 
 Consulta estado de pago, tiempo restante, posición proyectada, si la puja fue sobrepujada y el monto ARS necesario para el nuevo #1.
 
+### `POST /api/bids/:id/click`
+
+Incrementa en uno el contador público de clicks de una puja confirmada. El navegador lo envía con `sendBeacon` cuando una persona abre el sitio o perfil desde el ranking.
+
 ### `POST /api/webhooks/talo`
 
 Recibe eventos de Talo. Si existe `TALO_WEBHOOK_SECRET`, valida HMAC antes de consultar el pago real en Talo.
@@ -357,8 +357,8 @@ Recibe eventos de Talo. Si existe `TALO_WEBHOOK_SECRET`, valida HMAC antes de co
 - Headers de seguridad HTTP y respuestas API sin cache.
 - Sanitización de texto y validación de URLs.
 - Resolver de metadata con timeout, límite de bytes, redirects limitados y bloqueo de IPs privadas para reducir SSRF.
-- El frontend sólo recibe la Project API Key pública de PostHog.
-- El frontend no envía a PostHog target, alias, CVU, payment ID ni URLs introducidas por el usuario.
+- El frontend no envía a Vercel target, alias, CVU, payment ID ni URLs introducidas por el usuario.
+- El endpoint de clicks aplica un límite de 60 registros por minuto y por IP/puja.
 
 ## Variables de entorno
 
@@ -383,7 +383,6 @@ TRUST_PROXY=0
 PAYMENT_TTL_MINUTES=15
 PORT=3000
 
-POSTHOG_KEY=
 INSTANT_APP_ID=
 INSTANT_APP_ADMIN_TOKEN=
 ```
@@ -396,7 +395,7 @@ cp .env.example .env
 pnpm dev
 ```
 
-Con `INSTANT_APP_ID` e `INSTANT_APP_ADMIN_TOKEN` completos, el servidor persiste pujas confirmadas en InstantDB. Sin esas variables, la API de ranking responde `503` para evitar volver silenciosamente a datos temporales. PostHog es independiente de InstantDB: si falta `POSTHOG_KEY`, no se carga el tracker y el contador de visitantes permanece oculto.
+Con `INSTANT_APP_ID` e `INSTANT_APP_ADMIN_TOKEN` completos, el servidor persiste pujas confirmadas y clicks en InstantDB. Sin esas variables, la API de ranking responde `503` para evitar volver silenciosamente a datos temporales. Vercel Web Analytics es independiente de InstantDB y se activa desde el dashboard de Vercel.
 
 ## Prueba de persistencia con Talo Sandbox
 
@@ -515,9 +514,10 @@ La entrada confirmada aparecerá ordenada por `amountArs` en la respuesta de la 
 - [ ] Agregar cache persistente de metadata con fecha de actualización.
 - [ ] Definir qué hacer si un sitio no publica Open Graph o cambia su metadata después del pago.
 - [ ] Incorporar dashboard administrativo para revisar pagos y pujas.
-- [x] Integrar PostHog para pageviews y eventos de producto.
+- [x] Integrar Vercel Web Analytics para pageviews y eventos de producto.
 - [x] Instrumentar eventos principales de puja, pago y ranking.
-- [ ] Crear los funnels recomendados en el panel de PostHog y validar tasas reales.
+- [ ] Crear los funnels recomendados en el panel de Vercel y validar tasas reales.
+- [x] Persistir clicks públicos por bid y mostrarlos en el ranking.
 
 ### P2 — Producto
 
@@ -533,12 +533,11 @@ La entrada confirmada aparecerá ordenada por `amountArs` en la respuesta de la 
 .
 ├── public/
 │   ├── index.html        # UI, ranking, paginación, modales y eventos
-│   ├── analytics-client.js # Carga condicional de PostHog y cola de eventos
+│   ├── analytics-client.js # Inicializa Vercel Web Analytics y eventos
 │   └── assets/            # Imágenes ASCII del hero y footer
 ├── instant.schema.ts     # Schema reducido de bids
 ├── instant.perms.ts     # Lectura pública de bids; escrituras sólo backend
 ├── instant-db.js        # Adaptadores del Admin SDK
-├── analytics.js         # Configuración server-side de la Project API Key pública
 ├── server.js             # API, lógica de ranking, metadata y Talo
 ├── .env.example         # Configuración documentada
 ├── package.json

@@ -1,5 +1,5 @@
 // Bids contain only public leaderboard data, so anonymous visitors can read
-// them. Analytics data lives in PostHog and never enters InstantDB.
+// them. Analytics data lives in Vercel Web Analytics and never enters InstantDB.
 export default {
   $default: {
     allow: {

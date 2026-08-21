@@ -5,7 +5,6 @@ const dns = require('dns').promises;
 const express = require('express');
 const net = require('net');
 const path = require('path');
-const { getClientConfig: getAnalyticsClientConfig } = require('./analytics');
 const { appId: INSTANT_APP_ID, bidsStore, instantConfigError, isInstantConfigured } = require('./instant-db');
 
 const app = express();
@@ -22,6 +21,8 @@ const FXTWITTER_API_BASE_URL = 'https://api.fxtwitter.com';
 const PAGE_SIZE = 25;
 const BID_CREATION_RATE_LIMIT = 10;
 const BID_CREATION_RATE_WINDOW_MS = 60_000;
+const BID_CLICK_RATE_LIMIT = 60;
+const BID_CLICK_RATE_WINDOW_MS = 60_000;
 const PUBLIC_URL = String(process.env.PUBLIC_URL || '').replace(/\/$/, '');
 const TALO_ENVIRONMENT = String(process.env.TALO_ENVIRONMENT || 'sandbox')
   .trim()
@@ -620,7 +621,6 @@ app.use(express.static(path.join(__dirname, 'public')));
 app.get('/api/config', (req, res) => {
   res.json({
     instantAppId: INSTANT_APP_ID || null,
-    analytics: getAnalyticsClientConfig(),
     mockPaymentEnabled: TALO_ENVIRONMENT === 'sandbox',
   });
 });
@@ -652,6 +652,7 @@ app.get('/api/leaderboard', async (req, res) => {
         ? projectedPositionFromBids(requestedAmountArs, allEntries)
         : null,
       entries: entries.map((bid, index) => ({
+        id: bid.id,
         position: pageStart + index + 1,
         identityType: bid.type,
         sourceUrl: bid.sourceUrl,
@@ -661,6 +662,7 @@ app.get('/api/leaderboard', async (req, res) => {
         url: bid.sourceUrl,
         imageUrl: bid.imageUrl,
         amountArs: bid.amount,
+        clicks: bid.clicks,
         positionAtPayment: pageStart + index + 1,
         confirmedAt: bid.createAt,
         type: bid.type,
@@ -780,6 +782,19 @@ app.post('/api/bids', rateLimit(BID_CREATION_RATE_LIMIT, BID_CREATION_RATE_WINDO
     }
     console.error('Error creando puja/pago:', error.message);
     return res.status(502).json({ error: 'No pudimos generar el pago. Probá de nuevo.' });
+  }
+});
+
+app.post('/api/bids/:id/click', rateLimit(BID_CLICK_RATE_LIMIT, BID_CLICK_RATE_WINDOW_MS), async (req, res) => {
+  try {
+    ensureInstantConfigured();
+    const clicks = await store.incrementClicks(req.params.id);
+    if (clicks === null) return res.status(404).json({ error: 'No existe esa puja.' });
+    return res.json({ ok: true, clicks });
+  } catch (error) {
+    if (error.message.includes('InstantDB no está configurado')) return res.status(503).json({ error: error.message });
+    console.error('Error contabilizando click de bid:', error.message);
+    return res.status(502).json({ error: 'No pudimos contabilizar el click.' });
   }
 });
 

@@ -7,6 +7,8 @@ const schema = i.schema({
     bids: i.entity({
       // Confirmed bid amount in Argentine pesos (ARS).
       amount: i.number().indexed(),
+      // Public click counter for the leaderboard row.
+      clicks: i.number().indexed().optional(),
       createAt: i.number().indexed(),
       description: i.string(),
       name: i.string().indexed(),
