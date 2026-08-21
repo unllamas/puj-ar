@@ -19,7 +19,7 @@ Ranking argentino de sitios y perfiles de X/Twitter. Una persona ingresa una URL
 | Verificación real de pagos | ✅ Integrada | Webhook + consulta autenticada a Talo; requiere credenciales y URL HTTPS pública. |
 | Base de datos | ✅ Integración lista | `bids` es la fuente única del ranking; los visitantes ya no se guardan en InstantDB. |
 | Autenticación de usuarios | ⏳ Pendiente | No es necesaria para el MVP de puja rápida, pero será necesaria para administración y disputas. |
-| Analytics | ✅ Umami Cloud integrado | Umami registra pageviews y eventos desde el tracker público. |
+| Analytics | ✅ Vemetric integrado | Vemetric registra pageviews, outbound clicks y eventos; el backend consulta métricas públicas cacheadas. |
 
 ## Flujos funcionales
 
@@ -149,7 +149,7 @@ No se guardan estados de pago, alias, CVU, QR, posiciones calculadas ni títulos
 
 ### Visitantes y analytics
 
-Los visitantes no se guardan en InstantDB. Umami administra pageviews y eventos desde su dashboard. Los clicks de cada bid sí se guardan en InstantDB porque forman parte de la tabla pública del ranking.
+Los visitantes no se guardan en InstantDB. Vemetric administra pageviews, outbound clicks y eventos desde su dashboard. La UI muestra un resumen de visitantes, visitas y eventos de las últimas 24 horas cuando existe una API key privada configurada. Los clicks de cada bid sí se guardan en InstantDB porque forman parte de la tabla pública del ranking.
 
 ### Registro de ranking
 
@@ -173,17 +173,19 @@ El #1 siempre es `bids[0]` después de ordenar por `amount DESC, createAt ASC`. 
 
 ## Integraciones
 
-### Umami Cloud — ✅ Integrado
+### Vemetric — ✅ Integrado
 
-Umami Cloud se utiliza para pageviews y eventos, no como base de datos de negocio.
+Vemetric se utiliza para pageviews, outbound clicks, eventos de producto y un resumen de estadísticas públicas. No se utiliza como base de datos de negocio.
 
 #### Tracking del navegador
 
-`public/analytics-client.js` obtiene el `UMAMI_WEBSITE_ID` desde `GET /api/config` y carga el tracker de Umami Cloud. Umami registra automáticamente los pageviews y recibe los eventos de producto definidos más abajo.
+`public/analytics-client.js` obtiene el `VEMETRIC_PROJECT_TOKEN` desde `GET /api/config` y carga el script oficial de Vemetric. Vemetric registra automáticamente pageviews y outbound clicks, y recibe los eventos de producto definidos más abajo.
 
 #### Configuración
 
-Requiere únicamente `UMAMI_WEBSITE_ID`, que es público y forma parte del tracker. No se utiliza la API de Umami Cloud porque requiere un plan Pro. Las estadísticas se consultan directamente desde el dashboard de Umami.
+Requiere `VEMETRIC_PROJECT_TOKEN` para el tracker público. Para mostrar estadísticas dentro de puj.ar también requiere `VEMETRIC_API_KEY`, que sólo se utiliza en el backend y nunca se entrega al navegador. El endpoint local `/api/analytics/summary` consulta la API de Vemetric y cachea la respuesta durante 60 segundos.
+
+Vemetric documenta que la API permite consultar métricas agregadas como `users`, `pageviews` y `events`, con rangos como `24hrs` y `30days`. La UI pública muestra los tres valores de `24hrs` y los oculta automáticamente si no hay API key o la consulta falla.
 
 #### Eventos implementados
 
@@ -215,7 +217,7 @@ Todavía no se implementan porque necesitan decisiones de producto o de backend:
 
 #### Funnels recomendados
 
-Los funnels se pueden crear en el panel de Umami usando los eventos anteriores. No hace falta crear otra tabla ni guardar estados en InstantDB.
+Los funnels se pueden crear en el panel de Vemetric usando los eventos anteriores. No hace falta crear otra tabla ni guardar estados en InstantDB.
 
 **Funnel principal: de visita a puja confirmada**
 
@@ -262,7 +264,7 @@ bid_started
 → bid_confirmed
 ```
 
-En Umami también se pueden segmentar estos funnels por `identity_type` (`x` o `website`) y por `amount_ars`.
+En Vemetric también se pueden segmentar estos funnels por `identity_type` (`x` o `website`) y por `amount_ars`.
 
 ### Talo Pay — ✅ Integrado con selector de ambiente
 
@@ -331,7 +333,7 @@ Query params:
 
 Devuelve `pageSize: 25`, total, páginas, mínimo general, mínimo para #1 y las entradas confirmadas, incluyendo `confirmedAt` para mostrar hace cuánto se confirmó cada puja y `clicks` para mostrar la cantidad de clicks de cada bid.
 
-No existe un endpoint local de estadísticas: el plan gratuito de Umami Cloud no permite consultar sus métricas mediante API. Para compartirlas públicamente se puede crear un Share URL desde Umami, sin persistir datos en InstantDB.
+El endpoint local `/api/analytics/summary` consulta Vemetric server-side y no persiste métricas en InstantDB. Si no existe `VEMETRIC_API_KEY`, la sección pública de estadísticas permanece oculta.
 
 ### `GET /api/bids/lookup`
 
@@ -380,7 +382,7 @@ Recibe eventos de Talo. Si existe `TALO_WEBHOOK_SECRET`, valida HMAC antes de co
 - Headers de seguridad HTTP y respuestas API sin cache.
 - Sanitización de texto y validación de URLs.
 - Resolver de metadata con timeout, límite de bytes, redirects limitados y bloqueo de IPs privadas para reducir SSRF.
-- El frontend no envía a Umami target, alias, CVU, payment ID ni URLs introducidas por el usuario.
+- El frontend no envía a Vemetric target, alias, CVU, payment ID ni URLs introducidas por el usuario.
 - El endpoint de clicks aplica un límite de 60 registros por minuto y por IP/puja.
 
 ## Variables de entorno
@@ -418,7 +420,7 @@ cp .env.example .env
 pnpm dev
 ```
 
-Con `INSTANT_APP_ID` e `INSTANT_APP_ADMIN_TOKEN` completos, el servidor persiste pujas confirmadas y clicks en InstantDB. Sin esas variables, la API de ranking responde `503` para evitar volver silenciosamente a datos temporales. Umami Cloud es independiente de InstantDB y se activa agregando `UMAMI_WEBSITE_ID`.
+Con `INSTANT_APP_ID` e `INSTANT_APP_ADMIN_TOKEN` completos, el servidor persiste pujas confirmadas y clicks en InstantDB. Sin esas variables, la API de ranking responde `503` para evitar volver silenciosamente a datos temporales. Vemetric es independiente de InstantDB y se activa agregando `VEMETRIC_PROJECT_TOKEN`; las estadísticas públicas requieren además `VEMETRIC_API_KEY`.
 
 ## Prueba de persistencia con Talo Sandbox
 
@@ -537,9 +539,9 @@ La entrada confirmada aparecerá ordenada por `amountArs` en la respuesta de la 
 - [ ] Agregar cache persistente de metadata con fecha de actualización.
 - [ ] Definir qué hacer si un sitio no publica Open Graph o cambia su metadata después del pago.
 - [ ] Incorporar dashboard administrativo para revisar pagos y pujas.
-- [x] Integrar Umami Cloud para pageviews y eventos de producto.
+- [x] Integrar Vemetric para pageviews, outbound clicks y eventos de producto.
 - [x] Instrumentar eventos principales de puja, pago y ranking.
-- [ ] Crear los funnels recomendados en el panel de Umami y validar tasas reales.
+- [ ] Crear los funnels recomendados en el panel de Vemetric y validar tasas reales.
 - [x] Persistir clicks públicos por bid y mostrarlos en el ranking.
 
 ### P2 — Producto
@@ -556,7 +558,7 @@ La entrada confirmada aparecerá ordenada por `amountArs` en la respuesta de la 
 .
 ├── public/
 │   ├── index.html        # UI, ranking, paginación, modales y eventos
-│   ├── analytics-client.js # Inicializa Umami Cloud y eventos
+│   ├── analytics-client.js # Inicializa Vemetric y eventos
 │   └── assets/            # Imágenes ASCII del hero y footer
 ├── instant.schema.ts     # Schema reducido de bids
 ├── instant.perms.ts     # Lectura pública de bids; escrituras sólo backend

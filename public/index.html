@@ -126,6 +126,23 @@
         </div>
       </section>
 
+      <section id="publicAnalyticsStats" class="hidden w-full max-w-2xl mx-auto px-2">
+        <div class="grid grid-cols-3 overflow-hidden rounded-2xl border border-white/10 bg-black/70">
+          <div class="border-r border-white/10 px-3 py-4 text-center">
+            <strong id="analyticsUsers24h" class="block text-lg font-semibold text-white">—</strong>
+            <span class="text-[10px] uppercase tracking-[0.14em] text-white/40">visitantes 24h</span>
+          </div>
+          <div class="border-r border-white/10 px-3 py-4 text-center">
+            <strong id="analyticsPageviews24h" class="block text-lg font-semibold text-white">—</strong>
+            <span class="text-[10px] uppercase tracking-[0.14em] text-white/40">visitas 24h</span>
+          </div>
+          <div class="px-3 py-4 text-center">
+            <strong id="analyticsEvents24h" class="block text-lg font-semibold text-white">—</strong>
+            <span class="text-[10px] uppercase tracking-[0.14em] text-white/40">eventos 24h</span>
+          </div>
+        </div>
+      </section>
+
       <section id="ranking" class="hidden w-full max-w-2xl mx-auto px-2">
         <div id="board" class="flex flex-col gap-4"></div>
         <div id="paginationFooter" class="mt-5 flex items-center justify-center gap-5 text-xs text-white/40">
@@ -892,6 +909,22 @@
         }
       }
 
+      async function loadPublicAnalyticsStats() {
+        try {
+          const response = await fetch('/api/analytics/summary', { cache: 'no-store' });
+          if (!response.ok) return hide('publicAnalyticsStats');
+          const data = await response.json();
+          if (!data.enabled) return hide('publicAnalyticsStats');
+          const formatCount = (value) => Number(value || 0).toLocaleString('es-AR');
+          $('analyticsUsers24h').textContent = formatCount(data.last24h?.users);
+          $('analyticsPageviews24h').textContent = formatCount(data.last24h?.pageviews);
+          $('analyticsEvents24h').textContent = formatCount(data.last24h?.events);
+          show('publicAnalyticsStats');
+        } catch {
+          hide('publicAnalyticsStats');
+        }
+      }
+
       function openPayModal(data) {
         const sessionId = ++paymentSessionId;
         const sessionBidId = data.bidId;
@@ -1077,7 +1110,9 @@
 
       loadBoard(currentPage);
       loadRuntimeConfig();
+      loadPublicAnalyticsStats();
       setInterval(loadBoard, 15000);
+      setInterval(loadPublicAnalyticsStats, 60000);
       lucide.createIcons();
     </script>
   </body>

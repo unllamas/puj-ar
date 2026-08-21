@@ -23,7 +23,10 @@ const BID_CREATION_RATE_LIMIT = 10;
 const BID_CREATION_RATE_WINDOW_MS = 60_000;
 const BID_CLICK_RATE_LIMIT = 60;
 const BID_CLICK_RATE_WINDOW_MS = 60_000;
-const UMAMI_WEBSITE_ID = String(process.env.UMAMI_WEBSITE_ID || '').trim();
+const VEMETRIC_PROJECT_TOKEN = String(process.env.VEMETRIC_PROJECT_TOKEN || '').trim();
+const VEMETRIC_API_KEY = String(process.env.VEMETRIC_API_KEY || '').trim();
+const VEMETRIC_API_URL = 'https://api.vemetric.com/v1/analytics/query';
+const VEMETRIC_CACHE_TTL_MS = 60_000;
 const PUBLIC_URL = String(process.env.PUBLIC_URL || '').replace(/\/$/, '');
 const TALO_ENVIRONMENT = String(process.env.TALO_ENVIRONMENT || 'sandbox')
   .trim()
@@ -41,6 +44,8 @@ const cancelledBids = new Map();
 const activeTargetKeys = new Set();
 const metadataCache = new Map();
 const metadataInFlight = new Map();
+let vemetricSummaryCache = null;
+let vemetricSummaryInFlight = null;
 
 function ensureInstantConfigured() {
   if (!isInstantConfigured()) {
@@ -84,6 +89,62 @@ function rateLimit(max, windowMs) {
     }
     next();
   };
+}
+
+function metricFromVemetric(payload, metric) {
+  const candidates = [
+    payload?.[metric],
+    payload?.data?.[metric],
+    payload?.totals?.[metric],
+    payload?.data?.totals?.[metric],
+    payload?.rows?.[0]?.[metric],
+    payload?.data?.rows?.[0]?.[metric],
+  ];
+  const value = candidates.find((candidate) => Number.isFinite(Number(candidate)));
+  return value === undefined ? 0 : Number(value);
+}
+
+async function queryVemetric(dateRange) {
+  const response = await fetch(VEMETRIC_API_URL, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${VEMETRIC_API_KEY}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ dateRange, metrics: ['users', 'pageviews', 'events'] }),
+  });
+  if (!response.ok) throw new Error(`Vemetric API respondió ${response.status}.`);
+  return response.json();
+}
+
+async function getVemetricSummary() {
+  if (!VEMETRIC_API_KEY) return null;
+  if (vemetricSummaryCache && vemetricSummaryCache.expiresAt > Date.now()) return vemetricSummaryCache.data;
+  if (vemetricSummaryInFlight) return vemetricSummaryInFlight;
+
+  vemetricSummaryInFlight = Promise.all([queryVemetric('24hrs'), queryVemetric('30days')])
+    .then(([last24Hours, last30Days]) => {
+      const data = {
+        last24h: {
+          users: metricFromVemetric(last24Hours, 'users'),
+          pageviews: metricFromVemetric(last24Hours, 'pageviews'),
+          events: metricFromVemetric(last24Hours, 'events'),
+        },
+        last30d: {
+          users: metricFromVemetric(last30Days, 'users'),
+          pageviews: metricFromVemetric(last30Days, 'pageviews'),
+          events: metricFromVemetric(last30Days, 'events'),
+        },
+        updatedAt: Date.now(),
+      };
+      vemetricSummaryCache = { data, expiresAt: Date.now() + VEMETRIC_CACHE_TTL_MS };
+      return data;
+    })
+    .finally(() => {
+      vemetricSummaryInFlight = null;
+    });
+
+  return vemetricSummaryInFlight;
 }
 
 const cleanText = (value, max) =>
@@ -690,8 +751,19 @@ app.get('/api/config', (req, res) => {
   res.json({
     instantAppId: INSTANT_APP_ID || null,
     mockPaymentEnabled: TALO_ENVIRONMENT === 'sandbox',
-    umamiWebsiteId: UMAMI_WEBSITE_ID || null,
+    vemetricProjectToken: VEMETRIC_PROJECT_TOKEN || null,
   });
+});
+
+app.get('/api/analytics/summary', rateLimit(30, 60_000), async (req, res) => {
+  if (!VEMETRIC_API_KEY) return res.json({ enabled: false });
+  try {
+    const summary = await getVemetricSummary();
+    return res.json({ enabled: true, provider: 'vemetric', ...summary });
+  } catch (error) {
+    console.error('Error consultando estadísticas de Vemetric:', error.message);
+    return res.status(502).json({ enabled: false, error: 'No pudimos consultar las estadísticas.' });
+  }
 });
 
 app.get('/api/leaderboard', async (req, res) => {
