@@ -291,6 +291,7 @@
       let totalPages = 1;
       let projectedRank = 1;
       let currentBidId = null;
+      let paymentSessionId = 0;
       let pollTimer = null;
       let countdownTimer = null;
       let statusRequestInFlight = false;
@@ -848,6 +849,8 @@
       }
 
       function openPayModal(data) {
+        const sessionId = ++paymentSessionId;
+        const sessionBidId = data.bidId;
         currentBidId = data.bidId;
         $('aliasInput').value = data.alias || 'No disponible';
         $('payAmount').textContent = fmtArs(data.amountArs);
@@ -886,12 +889,26 @@
 
         clearInterval(pollTimer);
         pollTimer = setInterval(async () => {
-          if (!currentBidId || statusRequestInFlight) return;
+          if (
+            !currentBidId ||
+            currentBidId !== sessionBidId ||
+            sessionId !== paymentSessionId ||
+            $('payModal').classList.contains('hidden') ||
+            statusRequestInFlight
+          )
+            return;
           statusRequestInFlight = true;
           try {
-            const response = await fetch(`/api/bids/${currentBidId}/status`);
+            const response = await fetch(`/api/bids/${sessionBidId}/status`);
             const status = await response.json();
             if (!response.ok) return;
+            if (
+              !currentBidId ||
+              currentBidId !== sessionBidId ||
+              sessionId !== paymentSessionId ||
+              $('payModal').classList.contains('hidden')
+            )
+              return;
             const providerStatus = String(status.paymentStatus || '').toUpperCase();
             if (['PROCESSING', 'IN_REVIEW', 'VERIFYING'].includes(providerStatus)) {
               setPaymentVerifying(true);
@@ -927,6 +944,8 @@
                 position: status.projectedPosition,
               });
               stopTimers();
+              currentBidId = null;
+              paymentSessionId += 1;
               hide('payModal');
               $('finalPos').textContent = '#' + status.projectedPosition;
               bidAmountTouched = false;
@@ -955,10 +974,12 @@
 
       function cancelPayment() {
         const bidId = currentBidId;
+        paymentSessionId += 1;
         stopTimers();
         currentBidId = null;
         setPaymentVerifying(false);
         hide('payModal');
+        hide('successModal');
         if (bidId) {
           const request = fetch(`/api/bids/${encodeURIComponent(bidId)}/cancel`, {
             method: 'POST',
