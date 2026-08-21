@@ -42,15 +42,6 @@
             <span>puj<span class="text-[#5b8cff]">.ar</span></span>
           </a>
         </nav>
-        <div
-          id="visitorPill"
-          class="mx-auto mt-5 hidden w-fit items-center gap-2 rounded-full border border-white/10 bg-white/[0.06] px-2 py-1 text-[12px] text-white/50"
-        >
-          <span class="rounded-full bg-white px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-black"
-            >En vivo</span
-          >
-          <span><span id="visitCount">0</span> visitantes en 24 hs</span>
-        </div>
       </header>
 
       <section class="relative isolate flex items-center justify-center px-5 py-40">
@@ -481,12 +472,6 @@
           if (!bidAmountTouched && bidAmount !== defaultBidAmount) {
             bidAmount = defaultBidAmount;
             return loadBoard(currentPage);
-          }
-          if (data.visitors24h === null || data.visitors24h === undefined) {
-            hide('visitorPill');
-          } else {
-            $('visitCount').textContent = Number(data.visitors24h).toLocaleString('es-AR');
-            openFlex('visitorPill');
           }
           entries = data.entries || [];
           currentPage = data.page || 1;

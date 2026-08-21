@@ -23,6 +23,7 @@ const BID_CREATION_RATE_LIMIT = 10;
 const BID_CREATION_RATE_WINDOW_MS = 60_000;
 const BID_CLICK_RATE_LIMIT = 60;
 const BID_CLICK_RATE_WINDOW_MS = 60_000;
+const UMAMI_WEBSITE_ID = String(process.env.UMAMI_WEBSITE_ID || '').trim();
 const PUBLIC_URL = String(process.env.PUBLIC_URL || '').replace(/\/$/, '');
 const TALO_ENVIRONMENT = String(process.env.TALO_ENVIRONMENT || 'sandbox')
   .trim()
@@ -627,6 +628,7 @@ app.get('/api/config', (req, res) => {
   res.json({
     instantAppId: INSTANT_APP_ID || null,
     mockPaymentEnabled: TALO_ENVIRONMENT === 'sandbox',
+    umamiWebsiteId: UMAMI_WEBSITE_ID || null,
   });
 });
 
@@ -648,7 +650,6 @@ app.get('/api/leaderboard', async (req, res) => {
       minBidArs: MIN_BID_ARS,
       minimumTopBidArs: minimumTopBidArsFromBids(allEntries),
       topAmountArs,
-      visitors24h: null,
       page: safePage,
       pageSize: PAGE_SIZE,
       total,
