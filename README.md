@@ -19,7 +19,7 @@ Ranking argentino de sitios y perfiles de X/Twitter. Una persona ingresa una URL
 | Verificación real de pagos | ✅ Integrada | Webhook + consulta autenticada a Talo; requiere credenciales y URL HTTPS pública. |
 | Base de datos | ✅ Integración lista | `bids` es la fuente única del ranking; los visitantes ya no se guardan en InstantDB. |
 | Autenticación de usuarios | ⏳ Pendiente | No es necesaria para el MVP de puja rápida, pero será necesaria para administración y disputas. |
-| Analytics | ✅ Vemetric integrado | Vemetric registra pageviews, outbound clicks y eventos; el backend consulta métricas públicas cacheadas. |
+| Analytics | ✅ Vemetric integrado | Vemetric registra pageviews, outbound clicks y eventos; la landing muestra únicamente visitantes de las últimas 24 horas. |
 
 ## Flujos funcionales
 
@@ -149,7 +149,7 @@ No se guardan estados de pago, alias, CVU, QR, posiciones calculadas ni títulos
 
 ### Visitantes y analytics
 
-Los visitantes no se guardan en InstantDB. Vemetric administra pageviews, outbound clicks y eventos desde su dashboard. La UI muestra un resumen de visitantes, visitas y eventos de las últimas 24 horas cuando existe una API key privada configurada. Los clicks de cada bid sí se guardan en InstantDB porque forman parte de la tabla pública del ranking.
+Los visitantes no se guardan en InstantDB. Vemetric administra pageviews, outbound clicks y eventos desde su dashboard. La UI muestra únicamente la cantidad de visitantes de las últimas 24 horas cuando existe una API key privada configurada. Los clicks de cada bid sí se guardan en InstantDB porque forman parte de la tabla pública del ranking.
 
 ### Registro de ranking
 
@@ -175,7 +175,7 @@ El #1 siempre es `bids[0]` después de ordenar por `amount DESC, createAt ASC`. 
 
 ### Vemetric — ✅ Integrado
 
-Vemetric se utiliza para pageviews, outbound clicks, eventos de producto y un resumen de estadísticas públicas. No se utiliza como base de datos de negocio.
+Vemetric se utiliza para pageviews, outbound clicks, eventos de producto y un resumen público de visitantes. No se utiliza como base de datos de negocio.
 
 #### Tracking del navegador
 
@@ -185,7 +185,7 @@ Vemetric se utiliza para pageviews, outbound clicks, eventos de producto y un re
 
 Requiere `VEMETRIC_PROJECT_TOKEN` para el tracker público. Para mostrar estadísticas dentro de puj.ar también requiere `VEMETRIC_API_KEY`, que sólo se utiliza en el backend y nunca se entrega al navegador. El endpoint local `/api/analytics/summary` consulta la API de Vemetric y cachea la respuesta durante 60 segundos.
 
-Vemetric documenta que la API permite consultar métricas agregadas como `users`, `pageviews` y `events`, con rangos como `24hrs` y `30days`. La UI pública muestra los tres valores de `24hrs` y los oculta automáticamente si no hay API key o la consulta falla.
+Vemetric documenta que la API permite consultar métricas agregadas como `users`, `pageviews` y `events`, con rangos como `24hrs` y `30days`. El backend consulta únicamente `users` para `24hrs` y la UI pública muestra ese valor; la sección se oculta automáticamente si no hay API key o la consulta falla.
 
 #### Eventos implementados
 

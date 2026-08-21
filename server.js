@@ -99,6 +99,8 @@ function metricFromVemetric(payload, metric) {
     payload?.data?.totals?.[metric],
     payload?.rows?.[0]?.[metric],
     payload?.data?.rows?.[0]?.[metric],
+    payload?.data?.[0]?.metrics?.[metric],
+    payload?.data?.[0]?.[metric],
   ];
   const value = candidates.find((candidate) => Number.isFinite(Number(candidate)));
   return value === undefined ? 0 : Number(value);
@@ -111,7 +113,7 @@ async function queryVemetric(dateRange) {
       Authorization: `Bearer ${VEMETRIC_API_KEY}`,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ dateRange, metrics: ['users', 'pageviews', 'events'] }),
+    body: JSON.stringify({ dateRange, metrics: ['users'] }),
   });
   if (!response.ok) throw new Error(`Vemetric API respondió ${response.status}.`);
   return response.json();
@@ -122,18 +124,11 @@ async function getVemetricSummary() {
   if (vemetricSummaryCache && vemetricSummaryCache.expiresAt > Date.now()) return vemetricSummaryCache.data;
   if (vemetricSummaryInFlight) return vemetricSummaryInFlight;
 
-  vemetricSummaryInFlight = Promise.all([queryVemetric('24hrs'), queryVemetric('30days')])
-    .then(([last24Hours, last30Days]) => {
+  vemetricSummaryInFlight = queryVemetric('24hrs')
+    .then((last24Hours) => {
       const data = {
         last24h: {
           users: metricFromVemetric(last24Hours, 'users'),
-          pageviews: metricFromVemetric(last24Hours, 'pageviews'),
-          events: metricFromVemetric(last24Hours, 'events'),
-        },
-        last30d: {
-          users: metricFromVemetric(last30Days, 'users'),
-          pageviews: metricFromVemetric(last30Days, 'pageviews'),
-          events: metricFromVemetric(last30Days, 'events'),
         },
         updatedAt: Date.now(),
       };
